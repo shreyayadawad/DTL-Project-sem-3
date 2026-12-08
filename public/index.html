@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#6c4cff">
+  <title>Pass It On – RVCE Hostel Exchange</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a href="#home" class="brand" data-go="home"><span class="logo">♻️</span>Pass It On</a>
+  <nav id="nav" hidden>
+    <button data-go="sell">🏷️ Sell</button>
+    <button data-go="buy">🛍️ Buy</button>
+    <button data-go="borrow">🔁 Borrow / Lend</button>
+    <button data-go="alerts">🔔 Alerts <span id="alertBadge" class="badge" hidden>0</span></button>
+    <button id="signoutBtn" class="out">Sign out</button>
+  </nav>
+</header>
+
+<main>
+  <!-- HOME -->
+  <section id="home" class="view">
+    <div class="hero">
+      <span class="float f1" aria-hidden="true">🥼</span>
+      <span class="float f2" aria-hidden="true">🧮</span>
+      <span class="float f3" aria-hidden="true">🎧</span>
+      <span class="float f4" aria-hidden="true">📚</span>
+      <p class="eyebrow" id="greet">Hey there 👋</p>
+      <h1>Someone's <span class="hl">done with it.</span><br>You <span class="hl2">need it.</span></h1>
+      <p class="lead">Buy, sell, give away or borrow stuff with other RVCE hostellites. No middlemen, no shipping, just your hostel.</p>
+    </div>
+
+    <div class="tiles">
+      <button class="tile t-sell" data-go="sell"><span class="big">🏷️</span><strong>Sell or give away</strong><span>Snap a photo, set a price. ₹0 makes you a legend.</span><i>→</i></button>
+      <button class="tile t-buy" data-go="buy"><span class="big">🛍️</span><strong>Find what I need</strong><span>Drop a list and a budget. We find the sellers.</span><i>→</i></button>
+      <button class="tile t-borrow" data-go="borrow"><span class="big">⏰</span><strong>Borrow for a few hours</strong><span>Lab coat from 11:30 to 1:30? Done.</span><i>→</i></button>
+    </div>
+
+    <h2 class="sec">🛒 Browse listings</h2>
+    <div id="homeChips" class="chips"></div>
+    <div id="recent" class="grid"></div>
+  </section>
+
+  <!-- SIGN UP / SIGN IN -->
+  <section id="auth" class="view">
+    <div class="auth-grid">
+      <aside class="auth-art" aria-hidden="true">
+        <div class="art-brand"><span class="logo">♻️</span>Pass It On</div>
+        <h1>Someone's done with it.<br>You need it.</h1>
+        <p>The hostel exchange for RVCE students.</p>
+        <div class="stickers">
+          <span class="sticker s1">🥼 Lab coat · Free</span>
+          <span class="sticker s2">📚 Textbooks · ₹120</span>
+          <span class="sticker s3">🔌 Arduino · ₹350</span>
+          <span class="sticker s4">⏰ Borrow 11:30–1:30</span>
+          <span class="sticker s5">🛏️ Mattress · ₹700</span>
+        </div>
+      </aside>
+
+      <div class="auth-wrap">
+        <h2 class="auth-title">Join your hostel </h2>
+        <p class="hint">Create an account to buy, sell and borrow.</p>
+        <div class="tabs">
+          <button class="tab active" data-auth="signup" type="button">Sign up</button>
+          <button class="tab" data-auth="signin" type="button">Sign in</button>
+        </div>
+
+        <form id="signupForm" class="card form">
+          <label>Full name <input name="name" autocomplete="name" required></label>
+          <label>RVCE email <input name="email" type="email" pattern="[A-Za-z0-9._%+-]+@rvce\.edu\.in" title="Use your @rvce.edu.in email address" autocomplete="email" required></label>
+          <label>Phone number <input name="phone" type="tel" inputmode="numeric" pattern="[0-9]{10}" title="10-digit number" autocomplete="tel" required></label>
+          <div class="row">
+            <label>Year of study
+              <select name="year" required>
+                <option value="">Choose</option>
+                <option>1st year</option><option>2nd year</option><option>3rd year</option><option>4th year</option>
+              </select>
+            </label>
+            <label>Branch <input name="branch" placeholder="CSE, ISE, ECE…" required></label>
+          </div>
+          <label>Hostel / room <input name="hostel" placeholder="optional"></label>
+          <label>Password <input name="password" type="password" minlength="6" autocomplete="new-password" required></label>
+          <p class="meta">🔒 Use your @rvce.edu.in email. Your phone stays hidden; text a match with the contact button. Existing users: enter your old phone and password to link your email.</p>
+          <button class="btn" type="submit">Create account</button>
+        </form>
+
+        <form id="signinForm" class="card form" hidden>
+          <label>RVCE email <input name="email" type="email" pattern="[A-Za-z0-9._%+-]+@rvce\.edu\.in" title="Use your @rvce.edu.in email address" autocomplete="email" required></label>
+          <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+          <button class="btn" type="submit">Sign in</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- SELL -->
+  <section id="sell" class="view">
+    <h2 class="sec">🏷️ List an item</h2>
+    <p class="hint">Snap a photo, name it, set a price. Enter 0 to give it away free.</p>
+    <form id="sellForm" class="card form wide">
+      <label>Photo <input type="file" name="photo" accept="image/*" capture="environment" id="photoInput" required></label>
+      <img id="photoPreview" class="preview" alt="Preview of your photo" hidden>
+      <label>Item name <input name="item" placeholder="e.g. Engineering drawing kit" required></label>
+      <fieldset class="chipset"><legend>Category</legend><div id="sellChips" class="chips"></div></fieldset>
+      <label class="check"><input type="checkbox" id="bundleToggle"> 🎁 This is a starter kit (several items, one price)</label>
+      <label id="bundleBox" hidden>Items in the kit, one per line <textarea name="bundle" rows="4" placeholder="mattress&#10;bucket&#10;lab coat"></textarea></label>
+      <div class="row">
+        <label>Price in ₹ <input name="price" type="number" min="0" step="1" required></label>
+        <label>Condition
+          <select name="condition"><option>Like new</option><option>Good</option><option>Used</option></select>
+        </label>
+      </div>
+      <button class="btn" type="submit">List item 🚀</button>
+    </form>
+    <h3 class="sub">📦 Your listings</h3>
+    <div id="myListings" class="grid"></div>
+  </section>
+
+  <!-- BUY -->
+  <section id="buy" class="view">
+    <h2 class="sec">🛍️ Find what you need</h2>
+    <p class="hint">Write one item per line and set your total budget. We'll find sellers who fit.</p>
+    <form id="buyForm" class="card form wide">
+      <label>Items you want <textarea name="items" rows="5" placeholder="calculator&#10;lab coat&#10;mattress" required></textarea></label>
+      <label>Total budget in ₹ <input name="budget" type="number" min="0" step="1" required></label>
+      <fieldset class="chipset"><legend>Category (optional)</legend><div id="buyChips" class="chips"></div></fieldset>
+      <div class="actions">
+        <button class="btn" type="submit">Find sellers 🔎</button>
+        <button class="btn ghost" type="button" id="saveAlert">🔔 Save as alert</button>
+        <button class="btn ghost" type="button" id="starterBtn">🎒 1st-year starter list</button>
+      </div>
+    </form>
+    <div id="buyResults"></div>
+  </section>
+
+  <!-- BORROW / LEND -->
+  <section id="borrow" class="view">
+    <h2 class="sec">🔁 Borrow or lend</h2>
+    <p class="hint">Need a lab coat from 11:30 to 1:30? Post the slot and we'll match you with someone who can lend it.</p>
+    <div class="tabs">
+      <button class="tab active" data-mode="need">🙋 I need to borrow</button>
+      <button class="tab" data-mode="offer">🤝 I can lend</button>
+    </div>
+    <form id="borrowForm" class="card form wide">
+      <label>Item <input name="item" placeholder="e.g. lab coat, scientific calculator" required></label>
+      <label>Date <input name="date" type="date" required></label>
+      <div class="row">
+        <label>From <input name="from" type="time" value="11:30" required></label>
+        <label>Until <input name="to" type="time" value="13:30" required></label>
+      </div>
+      <button class="btn" type="submit" id="borrowSubmit">Find lenders</button>
+    </form>
+    <div id="borrowResults"></div>
+  </section>
+
+  <!-- ALERTS -->
+  <section id="alerts" class="view">
+    <h2 class="sec">🔔 Alerts</h2>
+    <p class="hint">When someone lists an item that matches a list you saved, it shows up here.</p>
+    <div id="alertList"></div>
+    <h3 class="sub">📝 Your saved lists</h3>
+    <div id="wishList"></div>
+  </section>
+</main>
+
+<footer class="foot">Made with ♥ by RVCE hostellites · Reuse more, waste less 🌱</footer>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="script.js"></script>
+</body>
+</html>
