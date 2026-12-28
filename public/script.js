@@ -45,14 +45,18 @@ function el(tag, cls, text) {
 }
 const rupees = n => (n === 0 ? "Free" : "₹" + n);
 const lines = s => (s || "").split("\n").map(x => x.trim()).filter(Boolean);
-function contactEl(u, role = "person") {
+function studentInfoEl(seller) {
+  const box = el("div", "contact seller-info");
+  const who = el("div", "who");
+  who.append(el("strong", "", seller.name), el("span", "meta", `${seller.year} · ${seller.branch}`));
+  box.append(el("span", "avatar", seller.name.trim()[0].toUpperCase()), who);
+  return box;
+}
+function approvedContactEl(u) {
   const box = el("div", "contact");
   const who = el("div", "who");
   who.append(el("strong", "", u.name), el("span", "meta", `${u.year} · ${u.branch}`));
-  const text = el("a", "call", "💬 Text " + role);
-  text.href = "sms:" + u.phone;
-  text.setAttribute("aria-label", `Text ${role}, ${u.name}`);
-  box.append(el("span", "avatar", u.name.trim()[0].toUpperCase()), who, text);
+  box.append(el("span", "avatar", u.name.trim()[0].toUpperCase()), who, el("strong", "phone-number", u.phone));
   return box;
 }
 
@@ -172,7 +176,7 @@ $("#sellForm").addEventListener("submit", run(async e => {
   toast("Item listed.");
 }));
 
-function itemCard(l, withContact = false) {
+function itemCard(l, withContact = false, action = null) {
   const card = el("article", "card item " + catClass(l.category));
   if (l.photo) { const img = el("img"); img.src = l.photo; img.alt = l.item; card.append(img); }
   else card.append(el("div", "ph", catIcon(l.category)));
@@ -183,7 +187,23 @@ function itemCard(l, withContact = false) {
     el("span", "meta", l.category + " · " + l.condition)
   );
   if (l.bundle && l.bundle.length) body.append(el("span", "tag", "🎁 Kit: " + l.bundle.join(", ")));
-  if (withContact && l.seller) body.append(contactEl(l.seller, "item owner"));
+  if (withContact && l.seller) body.append(studentInfoEl(l.seller));
+  if (action) {
+    if (l.seller) body.append(studentInfoEl(l.seller));
+    const button = el("button", "btn request-action", action.label);
+    button.type = "button";
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        await action.run();
+        button.textContent = "✅ Request sent";
+      } catch (error) {
+        toast(error.message);
+        button.disabled = false;
+      }
+    });
+    body.append(button);
+  }
   card.append(body);
   return card;
 }
@@ -246,7 +266,15 @@ $("#buyForm").addEventListener("submit", run(async e => {
     if (!g.matches.length) group.append(el("p", "empty", "No sellers yet for this item."));
     else {
       const grid = el("div", "grid");
-      g.matches.forEach(m => grid.append(itemCard(m, true)));
+      g.matches.forEach(m => grid.append(itemCard(m, false, {
+        label: "🛍️ Buy",
+        run: async () => {
+          const result = await api("/listings/" + m.id + "/buy", "POST", {});
+          toast(result.alreadyRequested
+            ? "You've already requested a phone exchange. Check Alerts for updates."
+            : "Purchase and phone-exchange request sent. The seller must approve before numbers are shared.");
+        },
+      })));
       group.append(grid);
     }
     out.append(group);
@@ -255,7 +283,7 @@ $("#buyForm").addEventListener("submit", run(async e => {
   const sum = el("div", "card summary" + (r.fits ? " ok" : ""));
   sum.append(el("strong", "", `Cheapest combination: ₹${r.total} of your ₹${r.budget} budget.`));
   sum.append(el("p", "meta", r.fits
-    ? "You're within budget. Contact the sellers below to arrange pickup."
+    ? "You're within budget. Use a Buy button below to send a request to a seller."
     : `That's ₹${r.total - r.budget} over budget. Try raising it or asking sellers to lower the price.`));
   if (r.missing.length) sum.append(el("p", "meta", "Not found yet: " + r.missing.join(", ") + ". Use “Save as alert” to hear when they're listed."));
   out.prepend(sum);
@@ -274,18 +302,60 @@ async function updateBadge() {
   const b = $("#alertBadge");
   b.textContent = n; b.hidden = n === 0;
 }
-async function renderAlerts() {
+async function renderNotifications() {
   const { notifications } = await api("/notifications");
   const box = $("#alertList");
   box.replaceChildren();
   if (!notifications.length) box.append(el("p", "empty", "No alerts yet. Save a list on the Buy page and we'll watch for matches."));
   notifications.forEach(n => {
     const c = el("div", "card note" + (n.read ? "" : " unread"));
-    c.append(el("strong", "", n.text), contactEl(n.seller, "seller"));
+    c.append(el("strong", "", n.text), studentInfoEl(n.actor));
+    if (n.request) {
+      const requestMessage = n.request.canRespond
+        ? `Phone-number exchange requested for this ${n.request.type === "buy" ? "purchase" : "borrow request"}. Approve to share your number with ${n.actor.name} and receive theirs.`
+        : `Phone exchange: ${n.request.status}`;
+      c.append(el("span", "meta", requestMessage));
+      if (n.request.canRespond) {
+        const actions = el("div", "actions");
+        const approve = el("button", "btn small", "Approve phone exchange");
+        approve.type = "button";
+        approve.addEventListener("click", run(async () => {
+          await api("/contact-requests/" + n.request.id + "/respond", "POST", { decision: "approve" });
+          await renderNotifications();
+          await updateBadge();
+          toast("Approved. Both of you can now see each other's numbers.");
+        }));
+        const decline = el("button", "btn ghost small", "Decline");
+        decline.type = "button";
+        decline.addEventListener("click", run(async () => {
+          await api("/contact-requests/" + n.request.id + "/respond", "POST", { decision: "decline" });
+          await renderNotifications();
+          await updateBadge();
+          toast("Phone exchange declined. Their number remains private.");
+        }));
+        actions.append(approve, decline);
+        c.append(actions);
+      }
+    }
+    if (n.canRequestContact) {
+      const request = el("button", "btn small", "Request phone exchange");
+      request.type = "button";
+      request.addEventListener("click", run(async () => {
+        await api("/notifications/" + n.id + "/contact-request", "POST", {});
+        await renderNotifications();
+        await updateBadge();
+        toast("Request sent. Their number stays private until they approve.");
+      }));
+      c.append(request);
+    }
+    if (n.contact) c.append(approvedContactEl(n.contact));
     box.append(c);
   });
   if (notifications.some(n => !n.read)) { await api("/notifications/read", "POST", {}); $("#alertBadge").hidden = true; }
+}
 
+async function renderAlerts() {
+  await renderNotifications();
   const { wishlists } = await api("/wishlists");
   const wl = $("#wishList");
   wl.replaceChildren();
@@ -304,22 +374,36 @@ let mode = "need";
 $$("[data-mode]").forEach(t => t.addEventListener("click", () => {
   mode = t.dataset.mode;
   $$("[data-mode]").forEach(x => x.classList.toggle("active", x === t));
-  $("#borrowSubmit").textContent = mode === "need" ? "Find lenders" : "Post my offer";
+  $("#borrowSubmit").textContent = mode === "need" ? "🚨 Request to borrow" : "🤝 Offer to lend";
   $("#borrowResults").replaceChildren();
 }));
 $("#borrowForm").addEventListener("submit", run(async e => {
   e.preventDefault();
   const d = Object.fromEntries(new FormData(e.target));
-  const { matches } = await api("/borrow", "POST", { type: mode, ...d });
+  const { matches, created, contactRequestsSent } = await api("/borrow", "POST", { type: mode, ...d });
   const out = $("#borrowResults");
   out.replaceChildren(el("h3", "", mode === "need" ? "People who can lend" : "People who need this"));
-  if (!matches.length) { out.append(el("p", "empty", "No match yet. Your post is saved. Submit again later to check for new matches.")); return toast("Posted."); }
+  if (!matches.length) {
+    out.append(el("p", "empty", "No match yet. Your post is saved. Submit again later to check for new matches."));
+    return toast(mode === "need"
+      ? "Borrow request posted. A matching lender can be contacted from Alerts."
+      : "Lending offer posted.");
+  }
+  if (mode === "need" && contactRequestsSent) toast("Urgent phone-exchange request sent to matching lenders. They must approve before numbers are shared.");
+  else if (!created) toast("This request was already posted; no duplicate notification was sent.");
+  else if (mode === "offer") toast("Lending offer sent. Borrowers can request a phone exchange from Alerts.");
   matches.forEach(m => {
     const c = el("div", "card note");
-    c.append(el("strong", "", `${m.item} · ${m.from}–${m.to}`), contactEl(m.user, mode === "need" ? "lender" : "borrower"));
+    c.append(el("strong", "", `${m.item} · ${m.from}–${m.to}`), studentInfoEl(m.user));
     out.append(c);
   });
 }));
+
+setInterval(() => {
+  if (!me) return;
+  run(updateBadge)();
+  if ($("#alerts").classList.contains("active")) run(renderNotifications)();
+}, 15000);
 
 /* ---------- start: restore the session from the saved token, if it is still valid ---------- */
 (async () => {

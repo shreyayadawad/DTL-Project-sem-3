@@ -112,14 +112,97 @@ test('only the owner can delete a listing', async () => {
   assert.equal(app.db.prepare('SELECT COUNT(*) AS n FROM listings WHERE id = ?').get(id).n, 0);
   assert.equal((await call('DELETE', `/api/listings/${id}`, null, a)).status, 404);
 });
-test('browsing hides seller phone numbers; only a match provides text contact', async () => {
+test('browsing and purchase matches hide seller phone numbers while showing seller details', async () => {
   const seller = (await signup('9555555551', 'Seller Sam')).data.token;
   const buyer = (await signup('9555555552', 'Buyer Bea')).data.token;
   await call('POST', '/api/listings', { item: 'Drafter', category: 'Study & leisure', price: 200, condition: 'Good' }, seller);
   const browse = await call('GET', '/api/listings', null, buyer);
   assert.equal(JSON.stringify(browse.data).includes('9555555551'), false);
   const match = await call('POST', '/api/match', { items: ['drafter'], budget: 500 }, buyer);
-  assert.equal(match.data.groups[0].matches[0].seller.phone, '9555555551');
+  assert.equal(match.data.groups[0].matches[0].seller.name, 'Seller Sam');
+  assert.equal(match.data.groups[0].matches[0].seller.year, '2nd year');
+  assert.equal('phone' in match.data.groups[0].matches[0].seller, false);
+  assert.equal(JSON.stringify(match.data).includes('9555555551'), false);
+});
+test('buy request waits for the seller before sharing either phone number', async () => {
+  const seller = await signup('9555555591', 'Seller Sal');
+  const buyer = await signup('9555555592', 'Buyer Bea');
+  const listing = await call('POST', '/api/listings', {
+    item: 'Desk lamp', category: 'Hostel & transit', price: 250, condition: 'Good',
+  }, seller.data.token);
+
+  const request = await call('POST', `/api/listings/${listing.data.listing.id}/buy`, {}, buyer.data.token);
+  assert.equal(request.status, 201);
+  const notes = (await call('GET', '/api/notifications', null, seller.data.token)).data.notifications;
+  assert.equal(notes.length, 1);
+  assert.match(notes[0].text, /Buyer Bea \(2nd year, CSE\).*Desk lamp/);
+  assert.equal(notes[0].actor.name, 'Buyer Bea');
+  assert.equal('phone' in notes[0].actor, false);
+  assert.equal(notes[0].contact, null);
+  assert.equal(JSON.stringify(notes).includes('9555555592'), false);
+  assert.equal(notes[0].request.status, 'pending');
+  assert.equal(notes[0].request.canRespond, true);
+  assert.equal((await call('GET', '/api/notifications', null, buyer.data.token)).data.notifications.length, 0);
+  assert.equal((await call('POST', `/api/contact-requests/${request.data.requestId}/respond`, { decision: 'approve' }, buyer.data.token)).status, 403);
+
+  const approval = await call('POST', `/api/contact-requests/${request.data.requestId}/respond`, { decision: 'approve' }, seller.data.token);
+  assert.equal(approval.status, 200);
+  assert.equal((await call('POST', `/api/contact-requests/${request.data.requestId}/respond`, { decision: 'decline' }, seller.data.token)).status, 409);
+
+  const buyerNotes = (await call('GET', '/api/notifications', null, buyer.data.token)).data.notifications;
+  assert.equal(buyerNotes[0].contact.phone, '9555555591');
+  const approvedSellerNote = (await call('GET', '/api/notifications', null, seller.data.token)).data.notifications[0];
+  assert.equal(approvedSellerNote.request.status, 'approved');
+  assert.equal(approvedSellerNote.contact.phone, '9555555592');
+
+  const duplicate = await call('POST', `/api/listings/${listing.data.listing.id}/buy`, {}, buyer.data.token);
+  assert.equal(duplicate.status, 200);
+  assert.equal(duplicate.data.alreadyRequested, true);
+  assert.equal((await call('GET', '/api/notifications', null, seller.data.token)).data.notifications.length, 1);
+
+  assert.equal((await call('POST', `/api/listings/${listing.data.listing.id}/buy`, {}, seller.data.token)).status, 403);
+  assert.equal((await call('POST', '/api/listings/999999/buy', {}, buyer.data.token)).status, 404);
+  assert.equal((await call('POST', `/api/listings/${listing.data.listing.id}/buy`, {})).status, 401);
+});
+test('older buy notifications gain an approval action without creating a duplicate notification', async () => {
+  const buyer = await signup('9555555571', 'Buyer Bree');
+  const seller = await signup('9555555572', 'Seller Sal');
+  await call('POST', '/api/listings', {
+    item: 'Storage box', category: 'Hostel & transit', price: 80, condition: 'Good',
+  }, seller.data.token);
+  const inserted = app.db.prepare('INSERT INTO notifications (to_user_id, seller_id, text) VALUES (?,?,?)')
+    .run(
+      Number((await call('GET', '/api/me', null, seller.data.token)).data.user.id),
+      Number((await call('GET', '/api/me', null, buyer.data.token)).data.user.id),
+      'Buyer Bree (2nd year, CSE) wants to buy your Storage box.',
+    );
+
+  const legacyAlert = (await call('GET', '/api/notifications', null, seller.data.token)).data.notifications;
+  assert.equal(legacyAlert.length, 1);
+  assert.equal(legacyAlert[0].id, Number(inserted.lastInsertRowid));
+  assert.equal(legacyAlert[0].request.status, 'pending');
+  assert.equal(legacyAlert[0].request.canRespond, true);
+  assert.equal(legacyAlert[0].contact, null);
+  assert.equal((await call('POST', `/api/contact-requests/${legacyAlert[0].request.id}/respond`, { decision: 'approve' }, seller.data.token)).status, 200);
+  const approved = (await call('GET', '/api/notifications', null, seller.data.token)).data.notifications;
+  assert.equal(approved.length, 1);
+  assert.equal(approved[0].contact.phone, '9555555571');
+});
+test('declining a phone exchange keeps both numbers private', async () => {
+  const seller = await signup('9555555581', 'Seller Sue');
+  const buyer = await signup('9555555582', 'Buyer Bo');
+  const listing = await call('POST', '/api/listings', {
+    item: 'Desk fan', category: 'Hostel & transit', price: 100, condition: 'Good',
+  }, seller.data.token);
+  const request = await call('POST', `/api/listings/${listing.data.listing.id}/buy`, {}, buyer.data.token);
+  assert.equal((await call('POST', `/api/contact-requests/${request.data.requestId}/respond`, { decision: 'decline' }, seller.data.token)).status, 200);
+  const buyerNotes = (await call('GET', '/api/notifications', null, buyer.data.token)).data.notifications;
+  assert.equal(buyerNotes[0].request.status, 'declined');
+  assert.equal(buyerNotes[0].contact, null);
+  assert.equal(JSON.stringify(buyerNotes).includes('9555555581'), false);
+  const sellerNotes = (await call('GET', '/api/notifications', null, seller.data.token)).data.notifications;
+  assert.equal(sellerNotes[0].contact, null);
+  assert.equal(sellerNotes[0].request.canRespond, false);
 });
 test('users cannot read or delete other users\' saved lists and alerts', async () => {
   const a = (await signup('9666666661')).data.token;
@@ -183,15 +266,62 @@ test('borrow: lender window must cover the borrower\'s slot', async () => {
   await call('POST', '/api/borrow', { type: 'offer', item: 'Lab coat', date: '2026-11-02', from: '12:00', to: '14:00' }, lender2);
   const r = await call('POST', '/api/borrow', { type: 'need', item: 'lab coat', date: '2026-11-02', from: '11:30', to: '13:30' }, borrower);
   assert.equal(r.data.matches.length, 1);
-  assert.equal(r.data.matches[0].user.phone, '9999999991');
+  assert.equal(r.data.matches[0].user.name, 'Lena Lender');
+  assert.equal('phone' in r.data.matches[0].user, false);
   assert.equal((await call('POST', '/api/borrow', { type: 'need', item: 'lab coat', date: '2026-11-02', from: '13:30', to: '11:30' }, borrower)).status, 400);
   const again = await call('POST', '/api/borrow', { type: 'need', item: 'lab coat', date: '2026-11-02', from: '11:30', to: '13:30' }, borrower);
   assert.equal(app.db.prepare('SELECT COUNT(*) n FROM borrow_posts WHERE user_id = (SELECT id FROM users WHERE phone = ?)').get('9999999993').n, 1);
   assert.equal(again.data.matches.length, 1);
 });
+test('borrow and lend matches require phone-exchange approval before revealing numbers', async () => {
+  const lender = await signup('9999999981', 'Lena Lender');
+  const borrower = await signup('9999999982', 'Bo Borrower');
+  const slot = { item: 'Lab coat', date: '2026-11-03', from: '11:30', to: '13:30' };
+
+  await call('POST', '/api/borrow', { type: 'offer', ...slot }, lender.data.token);
+  const need = await call('POST', '/api/borrow', { type: 'need', ...slot }, borrower.data.token);
+  assert.equal(need.data.matches.length, 1);
+  assert.equal(need.data.contactRequestsSent, 1);
+  assert.equal('phone' in need.data.matches[0].user, false);
+  const lenderNotes = (await call('GET', '/api/notifications', null, lender.data.token)).data.notifications;
+  assert.match(lenderNotes[0].text, /^🚨 .*urgently wants to borrow Lab coat/);
+  assert.equal(lenderNotes[0].request.canRespond, true);
+  assert.equal(lenderNotes[0].contact, null);
+  assert.equal('phone' in lenderNotes[0].actor, false);
+  assert.equal(JSON.stringify(lenderNotes).includes('9999999982'), false);
+  const borrowerRequestId = lenderNotes[0].request.id;
+  assert.equal((await call('POST', `/api/contact-requests/${borrowerRequestId}/respond`, { decision: 'approve' }, lender.data.token)).status, 200);
+  const borrowerNotes = (await call('GET', '/api/notifications', null, borrower.data.token)).data.notifications;
+  assert.equal(borrowerNotes[0].contact.phone, '9999999981');
+  assert.equal((await call('GET', '/api/notifications', null, lender.data.token)).data.notifications[0].contact.phone, '9999999982');
+
+  const duplicate = await call('POST', '/api/borrow', { type: 'need', ...slot }, borrower.data.token);
+  assert.equal(duplicate.data.created, false);
+  assert.equal((await call('GET', '/api/notifications', null, lender.data.token)).data.notifications.length, 1);
+
+  const borrower2 = await signup('9999999983', 'Bea Borrower');
+  const lender2 = await signup('9999999984', 'Sam Lender');
+  const secondSlot = { item: 'Calculator', date: '2026-11-04', from: '10:00', to: '12:00' };
+  await call('POST', '/api/borrow', { type: 'need', ...secondSlot }, borrower2.data.token);
+  const offer = await call('POST', '/api/borrow', { type: 'offer', ...secondSlot }, lender2.data.token);
+  assert.equal(offer.data.matches.length, 1);
+  const borrower2Notes = (await call('GET', '/api/notifications', null, borrower2.data.token)).data.notifications;
+  assert.match(borrower2Notes[0].text, /^Sam Lender .* can lend Calculator/);
+  assert.equal(borrower2Notes[0].canRequestContact, true);
+  assert.equal(borrower2Notes[0].contact, null);
+  assert.equal('phone' in borrower2Notes[0].actor, false);
+  assert.equal((await call('POST', `/api/notifications/${borrower2Notes[0].id}/contact-request`, {}, lender.data.token)).status, 404);
+  const contactRequest = await call('POST', `/api/notifications/${borrower2Notes[0].id}/contact-request`, {}, borrower2.data.token);
+  assert.equal(contactRequest.status, 201);
+  const lender2Notes = (await call('GET', '/api/notifications', null, lender2.data.token)).data.notifications;
+  assert.equal(lender2Notes[0].request.canRespond, true);
+  assert.equal((await call('POST', `/api/contact-requests/${contactRequest.data.requestId}/respond`, { decision: 'invalid' }, lender2.data.token)).status, 400);
+  assert.equal((await call('POST', `/api/contact-requests/${contactRequest.data.requestId}/respond`, { decision: 'approve' }, lender2.data.token)).status, 200);
+  assert.equal((await call('GET', '/api/notifications', null, borrower2.data.token)).data.notifications[0].contact.phone, '9999999984');
+});
 
 /* ---------- end to end ---------- */
-test('E2E: junior saves an alert, senior lists a match, junior is alerted and connects', async () => {
+test('E2E: junior saves an alert and sees seller identity without private phone details', async () => {
   const junior = await signup('9100000001', 'Junior Jia');
   const senior = await signup('9100000002', 'Senior Sid');
   assert.equal((await call('GET', '/api/me', null, junior.data.token)).data.user.name, 'Junior Jia');
@@ -209,7 +339,9 @@ test('E2E: junior saves an alert, senior lists a match, junior is alerted and co
   const notes = (await call('GET', '/api/notifications', null, junior.data.token)).data.notifications;
   assert.equal(notes.length, 1);
   assert.equal(notes[0].read, false);
-  assert.equal(notes[0].seller.phone, '9100000002');
+  assert.equal(notes[0].actor.name, 'Senior Sid');
+  assert.equal('phone' in notes[0].actor, false);
+  assert.equal(notes[0].contact, null);
   assert.equal((await call('GET', '/api/notifications', null, senior.data.token)).data.notifications.length, 0);
 
   await call('POST', '/api/notifications/read', {}, junior.data.token);
@@ -218,4 +350,5 @@ test('E2E: junior saves an alert, senior lists a match, junior is alerted and co
   const final = (await call('POST', '/api/match', { items: ['arduino uno'], budget: 500 }, junior.data.token)).data;
   assert.equal(final.fits, true);
   assert.equal(final.groups[0].matches[0].seller.name, 'Senior Sid');
+  assert.equal('phone' in final.groups[0].matches[0].seller, false);
 });

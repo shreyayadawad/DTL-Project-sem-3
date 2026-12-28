@@ -47,6 +47,7 @@ const rupees = n => (n === 0 ? 'Free' : `₹${n}`);
 
 /* ---------- row shaping (this is where private fields are kept out of responses) ---------- */
 const contact = u => ({ name: u.name, phone: u.phone, year: u.year, branch: u.branch });
+const contactIdentity = u => ({ name: u.name, year: u.year, branch: u.branch });
 const publicListing = (r, uid) => ({
   id: r.id, item: r.item, category: r.category, price: r.price, condition: r.condition,
   photo: r.photo, bundle: JSON.parse(r.bundle), createdAt: r.created_at, mine: r.seller_id === uid,
@@ -56,6 +57,52 @@ function createApp(cfg) {
   const db = openDb(cfg.dbPath);
   const limiter = createLoginLimiter(cfg.loginMaxFailures, cfg.loginWindowMin * 60 * 1000);
   const q = sql => db.prepare(sql);
+  const addNotification = (toUserId, actorId, text, options = {}) => {
+    q(`INSERT INTO notifications
+      (to_user_id, seller_id, text, contact_request_id, action, related_item, related_details)
+      VALUES (?,?,?,?,?,?,?)`)
+      .run(
+        toUserId,
+        actorId,
+        text,
+        options.contactRequestId ?? null,
+        options.action || '',
+        options.relatedItem || '',
+        options.relatedDetails || '',
+      );
+  };
+  const createContactRequest = ({ requesterId, recipientId, contextType, item, details, listingId = null, text }) => {
+    const previous = q(`SELECT id FROM contact_requests
+      WHERE requester_id = ? AND recipient_id = ? AND context_type = ? AND item = ?
+        AND context_details = ? AND listing_id IS ? AND status IN ('pending','approved')`)
+      .get(requesterId, recipientId, contextType, item, details, listingId);
+    if (previous) return { id: previous.id, created: false };
+
+    const id = Number(q(`INSERT INTO contact_requests
+      (requester_id, recipient_id, context_type, item, context_details, listing_id)
+      VALUES (?,?,?,?,?,?)`)
+      .run(requesterId, recipientId, contextType, item, details, listingId).lastInsertRowid);
+    addNotification(recipientId, requesterId, text, { contactRequestId: id });
+    return { id, created: true };
+  };
+  const attachLegacyBuyRequests = recipientId => {
+    const legacy = q(`SELECT id, seller_id, text FROM notifications
+      WHERE to_user_id = ? AND contact_request_id IS NULL AND action = ''`).all(recipientId);
+    for (const notification of legacy) {
+      const match = / wants to buy your (.+)\.$/.exec(notification.text);
+      if (!match) continue;
+      const item = match[1];
+      const listing = q(`SELECT id FROM listings
+        WHERE seller_id = ? AND item = ? AND status = 'active' ORDER BY id DESC LIMIT 1`)
+        .get(recipientId, item);
+      const requestId = Number(q(`INSERT INTO contact_requests
+        (requester_id, recipient_id, context_type, item, context_details, listing_id)
+        VALUES (?,?, 'buy', ?, 'Purchase request', ?)`)
+        .run(notification.seller_id, recipientId, item, listing?.id ?? null).lastInsertRowid);
+      q('UPDATE notifications SET contact_request_id = ? WHERE id = ? AND contact_request_id IS NULL')
+        .run(requestId, notification.id);
+    }
+  };
 
   const withSellers = () => q(`SELECT l.*, u.name, u.phone, u.year, u.branch FROM listings l
     JOIN users u ON u.id = l.seller_id WHERE l.status = 'active' ORDER BY l.id DESC`).all()
@@ -151,6 +198,26 @@ function createApp(cfg) {
     return { ok: true };
   });
 
+  route('POST', /^\/api\/listings\/(\d+)\/buy$/, true, ({ user, params }) => {
+    const listing = q("SELECT id, seller_id, item, price FROM listings WHERE id = ? AND status = 'active'").get(Number(params[0]));
+    if (!listing) throw new HttpError(404, 'Listing not found');
+    if (listing.seller_id === user.id) throw new HttpError(403, 'You cannot request to buy your own listing');
+    const request = createContactRequest({
+      requesterId: user.id,
+      recipientId: listing.seller_id,
+      contextType: 'buy',
+      item: listing.item,
+      details: rupees(listing.price),
+      listingId: listing.id,
+      text: `${user.name} (${user.year}, ${user.branch}) wants to buy your ${listing.item} (${rupees(listing.price)}) and requests to exchange phone numbers. If you approve, both of you can see each other's number.`,
+    });
+    return [request.created ? 201 : 200, {
+      ok: true,
+      requestId: request.id,
+      alreadyRequested: !request.created,
+    }];
+  });
+
   route('POST', /^\/api\/match$/, true, ({ user, body }) => {
     const wanted = strList(body.items, 20, 'Item');
     if (!wanted.length) throw bad('Add at least one item');
@@ -161,14 +228,17 @@ function createApp(cfg) {
     const missing = [];
     const groups = wanted.map(item => {
       const matches = all.filter(l => listingMatches(l, item)).sort((a, b) => a.price - b.price)
-        .map(({ sellerId, ...rest }) => rest); // seller contact is included here: the buyer asked for this match
+        .map(({ sellerId, seller, ...rest }) => ({
+          ...rest,
+          seller: { name: seller.name, year: seller.year, branch: seller.branch },
+        }));
       if (matches.length) total += matches[0].price; else missing.push(item);
       return { item, matches };
     });
     return { groups, total, budget, fits: total <= budget, missing };
   });
 
-  route('POST', /^\/api\/borrow$/, true, ({ user, body }) => {
+  route('POST', /^\/api\/borrow$/, true, async ({ user, body }) => {
     const p = {
       type: oneOf(body.type, ['need', 'offer'], 'Type'),
       item: str(body.item, 2, 60, 'Item'),
@@ -184,12 +254,39 @@ function createApp(cfg) {
       .run(user.id, p.type, p.item, p.date, p.from, p.to);
 
     const other = p.type === 'need' ? 'offer' : 'need';
-    const matches = q(`SELECT b.*, u.name, u.phone, u.year, u.branch FROM borrow_posts b JOIN users u ON u.id = b.user_id
+    const matchedRows = q(`SELECT b.*, u.id AS matched_user_id, u.name, u.phone, u.year, u.branch FROM borrow_posts b JOIN users u ON u.id = b.user_id
       WHERE b.type = ? AND b.user_id != ? AND b.date = ?`).all(other, user.id, p.date)
       .filter(r => sameThing(r.item, p.item) &&
-        (p.type === 'need' ? r.from_time <= p.from && r.to_time >= p.to : p.from <= r.from_time && p.to >= r.to_time))
-      .map(r => ({ item: r.item, from: r.from_time, to: r.to_time, user: contact(r) }));
-    return [201, { matches }];
+        (p.type === 'need' ? r.from_time <= p.from && r.to_time >= p.to : p.from <= r.from_time && p.to >= r.to_time));
+    let contactRequestsSent = 0;
+    if (p.type === 'need') {
+      for (const match of matchedRows) {
+        const details = `${p.date}, ${p.from}–${p.to}`;
+        const request = createContactRequest({
+          requesterId: user.id,
+          recipientId: match.matched_user_id,
+          contextType: 'borrow',
+          item: p.item,
+          details,
+          text: `🚨 ${user.name} (${user.year}, ${user.branch}) urgently wants to borrow ${p.item} on ${details} and requests to exchange phone numbers. If you approve, both of you can see each other's number.`,
+        });
+        if (request.created) contactRequestsSent++;
+      }
+    } else if (!dup) {
+      for (const match of matchedRows) {
+        const details = `${p.date}, ${p.from}–${p.to}`;
+        addNotification(
+          match.matched_user_id,
+          user.id,
+          `${user.name} (${user.year}, ${user.branch}) can lend ${p.item} on ${details}. Request a phone-number exchange if you'd like to arrange it.`,
+          { action: 'request_contact', relatedItem: p.item, relatedDetails: details },
+        );
+      }
+    }
+    const matches = matchedRows.map(r => ({
+      item: r.item, from: r.from_time, to: r.to_time, user: contactIdentity(r),
+    }));
+    return [201, { matches, created: !dup, contactRequestsSent }];
   });
 
   route('POST', /^\/api\/wishlists$/, true, ({ user, body }) => {
@@ -211,11 +308,82 @@ function createApp(cfg) {
     return { ok: true };
   });
 
-  route('GET', /^\/api\/notifications$/, true, ({ user }) => ({
-    notifications: q(`SELECT n.id, n.text, n.is_read, n.created_at, u.name, u.phone, u.year, u.branch
-      FROM notifications n JOIN users u ON u.id = n.seller_id WHERE n.to_user_id = ? ORDER BY n.id DESC`).all(user.id)
-      .map(n => ({ id: n.id, text: n.text, read: !!n.is_read, createdAt: n.created_at, seller: contact(n) })),
-  }));
+  route('GET', /^\/api\/notifications$/, true, ({ user }) => {
+    attachLegacyBuyRequests(user.id);
+    return {
+      notifications: q(`SELECT n.id, n.text, n.is_read, n.created_at, n.contact_request_id, n.action,
+        n.related_item, n.related_details, actor.name AS actor_name, actor.year AS actor_year,
+        actor.branch AS actor_branch, c.requester_id, c.recipient_id, c.context_type,
+        c.item AS request_item, c.context_details, c.status AS request_status,
+        requester.name AS requester_name, requester.phone AS requester_phone,
+        requester.year AS requester_year, requester.branch AS requester_branch,
+        recipient.name AS recipient_name, recipient.phone AS recipient_phone,
+        recipient.year AS recipient_year, recipient.branch AS recipient_branch
+      FROM notifications n
+      JOIN users actor ON actor.id = n.seller_id
+      LEFT JOIN contact_requests c ON c.id = n.contact_request_id
+      LEFT JOIN users requester ON requester.id = c.requester_id
+      LEFT JOIN users recipient ON recipient.id = c.recipient_id
+      WHERE n.to_user_id = ? ORDER BY n.id DESC`).all(user.id)
+      .map(n => {
+        const request = n.contact_request_id ? {
+          id: n.contact_request_id,
+          type: n.context_type,
+          item: n.request_item,
+          details: n.context_details,
+          status: n.request_status,
+          canRespond: n.recipient_id === user.id && n.request_status === 'pending',
+        } : null;
+        const sharedContact = request?.status === 'approved'
+          ? user.id === n.requester_id
+            ? { name: n.recipient_name, phone: n.recipient_phone, year: n.recipient_year, branch: n.recipient_branch }
+            : { name: n.requester_name, phone: n.requester_phone, year: n.requester_year, branch: n.requester_branch }
+          : null;
+        return {
+          id: n.id,
+          text: n.text,
+          read: !!n.is_read,
+          createdAt: n.created_at,
+          actor: { name: n.actor_name, year: n.actor_year, branch: n.actor_branch },
+          request,
+          contact: sharedContact,
+          canRequestContact: n.action === 'request_contact',
+          relatedItem: n.related_item,
+          relatedDetails: n.related_details,
+        };
+      }),
+    };
+  });
+  route('POST', /^\/api\/notifications\/(\d+)\/contact-request$/, true, ({ user, params }) => {
+    const notification = q(`SELECT id, seller_id, related_item, related_details FROM notifications
+      WHERE id = ? AND to_user_id = ? AND action = 'request_contact'`).get(Number(params[0]), user.id);
+    if (!notification) throw new HttpError(404, 'Contact request action not found');
+    const request = createContactRequest({
+      requesterId: user.id,
+      recipientId: notification.seller_id,
+      contextType: 'borrow',
+      item: notification.related_item,
+      details: notification.related_details,
+      text: `${user.name} (${user.year}, ${user.branch}) requests to exchange phone numbers about borrowing ${notification.related_item} on ${notification.related_details}. If you approve, both of you can see each other's number.`,
+    });
+    q("UPDATE notifications SET action = '' WHERE id = ? AND to_user_id = ?").run(notification.id, user.id);
+    return [request.created ? 201 : 200, { ok: true, requestId: request.id, alreadyRequested: !request.created }];
+  });
+  route('POST', /^\/api\/contact-requests\/(\d+)\/respond$/, true, ({ user, body, params }) => {
+    const decision = oneOf(body.decision, ['approve', 'decline'], 'Decision');
+    const request = q('SELECT * FROM contact_requests WHERE id = ?').get(Number(params[0]));
+    if (!request) throw new HttpError(404, 'Contact request not found');
+    if (request.recipient_id !== user.id) throw new HttpError(403, 'Only the requested student can respond');
+    if (request.status !== 'pending') throw new HttpError(409, 'This contact request has already been answered');
+    const status = decision === 'approve' ? 'approved' : 'declined';
+    q("UPDATE contact_requests SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'")
+      .run(status, request.id);
+    const text = status === 'approved'
+      ? `Your phone-number exchange request for ${request.item} was approved. Both of you can now see each other's numbers.`
+      : `Your phone-number exchange request for ${request.item} was declined.`;
+    addNotification(request.requester_id, user.id, text, { contactRequestId: request.id });
+    return { ok: true, status };
+  });
   route('POST', /^\/api\/notifications\/read$/, true, ({ user }) => {
     q('UPDATE notifications SET is_read = 1 WHERE to_user_id = ?').run(user.id);
     return { ok: true };

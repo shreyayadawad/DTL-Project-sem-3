@@ -19,7 +19,7 @@ Pass It On lets RVCE hostellites **sell, buy, give away and borrow** everyday ca
 3. Enter a list and budget, and instantly see matching sellers and the cheapest total.
 4. Request or offer a borrow slot and get matched.
 5. Save a list and get an alert when a match appears.
-6. Protect user data: hashed passwords, signed sessions, owner-only changes, RVCE-domain accounts, and phone numbers hidden behind a text action.
+6. Protect user data: hashed passwords, signed sessions, owner-only changes, RVCE-domain accounts, and phone numbers shared only after consent.
 
 **Non-Goals (this version):** online payments, delivery, in-site chat, native apps, admin dashboard.
 
@@ -29,7 +29,7 @@ Pass It On lets RVCE hostellites **sell, buy, give away and borrow** everyday ca
 | Sellers (mostly seniors) | List or give away items | Fast listing, find buyers, remove listings |
 | Buyers (mostly juniors) | Find items within budget | Budget matching, starter list, alerts |
 | Borrowers | Need an item for a few hours | Time-slot matching |
-| Lenders | Lend spare items | Control over time, contact borrowers by text |
+| Lenders | Lend spare items | Control over time and whether to share a phone number |
 | Project team | Build and maintain | Clear scope, simple stack, tests |
 | Faculty guide / evaluators | Assess the project | Documentation, working demo, tests |
 | Hostel wardens / admin (indirect) | Student conduct | RVCE-only users (future), reporting (future) |
@@ -108,7 +108,6 @@ Three environments, all configured by environment variables read in `server/conf
 | `MAX_BODY_KB` | 1024 | Largest request body |
 | `LOGIN_MAX_FAILURES` / `LOGIN_WINDOW_MIN` | 5 / 10 | Failed-login limit per phone and IP |
 | `SEED_DEMO` | false | Adds demo users and listings to an empty database (ignored in production) |
-
 **Setup**
 ```
 node --version        # must be 22.13 or newer
@@ -158,16 +157,21 @@ SEED_DEMO=true npm start   # with demo data (login rohan.k@rvce.edu.in / demo123
 | `GET /api/listings/mine` | ✓ | Your own listings |
 | `POST /api/listings` | ✓ | Create; also creates alerts for matching saved lists |
 | `DELETE /api/listings/:id` | ✓ owner | Remove your listing |
-| `POST /api/match` | ✓ | Items + budget (+ category) → matches with seller contact, total, missing items |
-| `POST /api/borrow` | ✓ | Post need/offer for a slot; returns matches with contact |
+| `POST /api/listings/:id/buy` | ✓ | Send the listing owner an in-site purchase and phone-exchange request |
+| `POST /api/match` | ✓ | Items + budget (+ category) → matches with seller name/year/branch, total, missing items; no phone |
+| `POST /api/borrow` | ✓ | Post need/offer for a slot; matching students receive in-site notifications |
 | `POST/GET /api/wishlists`, `DELETE /api/wishlists/:id` | ✓ owner | Saved lists |
 | `GET /api/notifications`, `POST /api/notifications/read` | ✓ owner | Alerts |
+| `POST /api/notifications/:id/contact-request` | ✓ owner | Request a phone exchange from a matching lend offer |
+| `POST /api/contact-requests/:id/respond` | ✓ recipient | Approve or decline; only approval shares both phone numbers |
 
 **Matching rules**
 - *Items:* a listing matches a wanted item if either name contains the other (case-insensitive), or an item inside its bundle does.
 - *Total:* sum of the cheapest match for each item; `fits` is true if the total is within budget.
 - *Borrow:* opposite type, different person, same date, similar item, and the lender's window must **cover** the borrower's slot.
 - *Alerts:* when a listing is created, every other user's saved list is checked (price within budget, category fits, an item matches) and a notification is stored.
+- *Requests:* clicking Buy creates an in-site phone-exchange request for the listing owner. A matching urgent borrow request (🚨) creates the same request for the lender; when a lend offer matches a borrower, the borrower gets an alert and can request the exchange. The recipient may approve or decline. Both phone numbers remain private unless approved, then both people receive in-site notifications with Call and Text actions.
+- *Live alerts:* the unread badge checks for updates periodically while the site is open.
 
 **Error format:** `{ "error": "message" }` with 400 (invalid input), 401 (not signed in), 403 (not allowed), 404, 405, 409 (duplicate), 413 (too large), 429 (too many attempts), 500.
 
@@ -188,8 +192,8 @@ SEED_DEMO=true npm start   # with demo data (login rohan.k@rvce.edu.in / demo123
 |---|---|---|---|
 | Public pages and `/api/health`, signup, signin | anyone | anyone | n/a |
 | Listings (browse) | signed-in users, **without phone** | signed-in | **owner only** (403 otherwise) |
-| Seller contact details | returned only for matches or alerts addressed to the user; UI shows a text action, not the phone digits | n/a | n/a |
-| Borrow posts | not listed; only matches for your own post are returned with a text action | signed-in | n/a |
+| Other-student contact details | name/year/branch may be shown for a match or request; phone is returned and displayed only in an alert for an approved contact exchange | n/a | n/a |
+| Borrow posts | not listed; matches for your own post show identity only, with phone exchange controlled by recipient approval | signed-in | n/a |
 | Saved lists (wishlists) | **owner only** | signed-in | **owner only** (404 for others) |
 | Notifications | **owner only** | created by the server | owner marks read |
 | Other users' password hashes | **nobody** | n/a | n/a |
@@ -203,7 +207,8 @@ SEED_DEMO=true npm start   # with demo data (login rohan.k@rvce.edu.in / demo123
 | `listings` | id, seller_id → users, item, category, price, condition, photo, bundle (JSON list), status, created_at |
 | `borrow_posts` | id, user_id → users, type (need/offer), item, date, from_time, to_time, created_at |
 | `wishlists` | id, user_id → users, items (JSON list), budget, category, created_at |
-| `notifications` | id, to_user_id → users, seller_id → users, text, is_read, created_at |
+| `contact_requests` | id, requester_id → users, recipient_id → users, context_type, item, context_details, listing_id, status, created_at, updated_at |
+| `notifications` | id, to_user_id → users, seller_id → users (notification actor), text, is_read, contact_request_id, action, related item/details, created_at |
 
 The SQLite database at `data/passiton.db` is the persistent dataset for local use and must live on persistent storage in production. Startup applies additive schema migrations so existing user/listing data is retained. Listing removal uses SQL `DELETE` (not a soft-delete), and SQLite secure deletion is enabled. Photos are stored as small data URLs (about 40 KB after resizing) to keep the project simple. For scale, move them to file or object storage and keep only the URL in the table.
 
@@ -224,15 +229,19 @@ Priority: **M** Must, **S** Should, **C** Could. Status: all M and S are impleme
 | FR-B1 | Buy list + budget → matches per item, cheapest first, total and fit-to-budget message | M |
 | FR-B2 | Matches include starter kits that contain the item; optional category filter | S |
 | FR-B3 | One-tap 1st-year starter list | S |
+| FR-B4 | Buy button sends an in-site phone-exchange request to the listing owner | M |
 | FR-L1 | Borrow/lend a time slot with matching on coverage | M |
+| FR-L2 | Matching borrow/lend posts notify the other student in-site; borrow requests are marked urgent | M |
+| FR-P1 | Exchange phone numbers only after the recipient approves; approval notifies both students | M |
 | FR-N1 | Save a list as an alert; alert created when a match is listed; unread badge | S |
 | FR-N2 | View and delete saved lists | S |
+| FR-N3 | Request alerts display promptly while the recipient keeps the site open | S |
 | FR-X1 | RVCE email verification | C |
 | FR-X2 | Ratings, return reminders, hostel-block filter | C |
 
 ## 14. Non-Functional Requirements
 - **Security:** hashed passwords, signed tokens, rate-limited login, input validation on every field, parameterised SQL, request size cap, path-traversal protection, headers (`nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, Content-Security-Policy).
-- **Privacy:** phone numbers are never shown in browse results or printed in contact cards; they are only returned for a match/alert and used by a `sms:` action. Mailbox ownership is not verified yet.
+- **Privacy:** phone numbers are never shown in browse results or before approval. Neither party receives the other's number until the recipient approves a contact-exchange request; after approval, each student's Alerts displays the other person's phone number.
 - **Performance:** home page loads in under 3 seconds on hostel Wi-Fi; photo resize keeps requests small.
 - **Reliability:** database constraints prevent bad data even if a bug slips into the code.
 - **Accessibility and responsiveness:** keyboard usable, visible focus, works from 360 px width.
@@ -249,7 +258,7 @@ Priority: **M** Must, **S** Should, **C** Could. Status: all M and S are impleme
 | End to end | Full user journeys through the API | Same suite (see section 16) |
 | Manual (browser) | UI, layout, camera upload, phone | Checklist below |
 
-Run with `npm test`. The current suite has **18 tests, all passing**.
+Run with `npm test`. The current suite has **22 tests, all passing**.
 
 **Automated test cases**
 | # | Test | Expected |
@@ -263,14 +272,18 @@ Run with `npm test`. The current suite has **18 tests, all passing**.
 | 8 | Sign in by RVCE email: right / wrong / repeated wrong | 200 / 401 / 429 |
 | 9 | No token, garbage token, tampered token, valid token | 401, 401, 401, 200 |
 | 10 | Delete a listing as non-owner, owner, owner again | 403, 200, 404; row is absent from SQLite |
-| 11 | Browse vs match | Browse has no phone; match contact is available for texting |
-| 12 | Another user's saved list | Not visible, cannot delete (404) |
-| 13 | Negative price, unknown category, `javascript:` photo, 2 MB body, broken JSON | 400, 400, 400, 413, 400 |
-| 14 | SQL text in an item name | Stored as plain text; database intact |
-| 15 | Static files, headers, `..%2F` path trick | 200 with headers; 403/404 |
-| 16 | Matching: order, bundles, missing items, total, category, free filter | As specified |
-| 17 | Borrow coverage, invalid slot, repeat submission | Only covering lender matches; 400; no duplicate row |
-| 18 | End to end alert journey | See section 16 |
+| 11 | Browse vs purchase match | Both hide seller phone; purchase match shows seller name/year/branch |
+| 12 | Purchase request and approval | Owner can approve; both phones appear only after approval |
+| 13 | Older purchase notifications | Existing alerts become actionable without duplicate notifications |
+| 14 | Declined contact request | Requester gets no phone number |
+| 15 | Another user's saved list | Not visible, cannot delete (404) |
+| 16 | Negative price, unknown category, `javascript:` photo, 2 MB body, broken JSON | 400, 400, 400, 413, 400 |
+| 17 | SQL text in an item name | Stored as plain text; database intact |
+| 18 | Static files, headers, `..%2F` path trick | 200 with headers; 403/404 |
+| 19 | Matching: order, bundles, missing items, total, category, free filter | As specified |
+| 20 | Borrow coverage, invalid slot, repeat submission | Only covering lender matches; 400; no duplicate row |
+| 21 | Borrow/lend phone exchange | Both directions require approval; no numbers before approval |
+| 22 | End to end alert journey | See section 16 |
 
 **Manual checklist (browser)**
 1. Fresh browser opens on sign up only; no menu visible.
@@ -279,22 +292,22 @@ Run with `npm test`. The current suite has **18 tests, all passing**.
 4. List an item with a camera photo on a phone; it appears on Home and under "Your listings".
 5. Category chips and Free-only filter change the Home list.
 6. Buy: starter list, budget over and under the total, missing item message.
-7. Save an alert, sign in as another user, list a matching item, return to the first user: badge shows, alert has a "Text seller" action without displaying the phone number.
-8. Borrow: a slot that is covered and one that is not.
+7. Buy an item: seller receives a phone-exchange request; decline keeps numbers private; approval displays both students' phone numbers in their Alerts.
+8. Borrow/lend: matching urgent request or lend offer appears in Alerts; phone exchange requires recipient approval.
 9. Try `<b>test</b>` as an item name: it must show as plain text.
 10. Test at 360 px width and with the keyboard only (Tab through forms).
 
 ## 16. End-to-End Scenarios
-**E2E-1: the starter-kit junior.** Junior signs up → opens Buy → taps starter list, sets ₹2000 → sees seller options and a total → contacts the sellers shown.
-**E2E-2: alert journey (automated, test 16).**
+**E2E-1: the starter-kit junior.** Junior signs up → opens Buy → taps starter list, sets ₹2000 → sees seller options and a total → requests a phone exchange from a seller.
+**E2E-2: alert journey (automated, test 21).**
 1. Junior and senior sign up.
 2. Junior searches "arduino uno", finds nothing, saves an alert (budget ₹500, Project components).
 3. Senior lists an Arduino at ₹900 → no alert (over budget).
-4. Senior lists an Arduino at ₹450 → junior gets one unread alert with the senior's contact.
+4. Senior lists an Arduino at ₹450 → junior gets an unread alert with the senior's identity, but no phone number.
 5. Senior has no alert; junior marks alerts read; searching again fits the budget and shows the senior.
 
-**E2E-3: borrow.** Lender offers a lab coat 10:00–14:00; borrower asks for 11:30–13:30 on the same date → matched with contact; a lender offering only 12:00–14:00 is not matched.
-**E2E-4: privacy.** User A lists an item → user B browsing sees no phone number → B runs a match and gets a text action without visible digits → B cannot delete A's listing.
+**E2E-3: borrow.** Lender offers a lab coat 10:00–14:00; borrower asks for 11:30–13:30 on the same date → matched and sends a phone-exchange request; numbers remain private until the lender approves.
+**E2E-4: privacy.** User A lists an item → user B browsing/matching sees no phone number → B requests contact → A declines or approves; only approval displays each student's phone number in their Alerts.
 
 ## 17. Agent Instructions
 These rules are also in `AGENTS.md` at the project root. They are for AI coding assistants (and new teammates) working on this repository.
@@ -307,7 +320,7 @@ These rules are also in `AGENTS.md` at the project root. They are for AI coding 
 1. **Server decides.** Authentication, authorization and validation live in `server/app.js`. Never move a security rule into the frontend only.
 2. **New routes** use the existing `route(method, pattern, auth, handler)` pattern: authenticate (`auth: true` unless truly public), authorize ownership, validate every field with the helpers, then act. Add at least one success test and one failure test in `tests/`.
 3. **SQL:** prepared statements with `?` only. Never build SQL from user text.
-4. **Privacy:** never return `password_hash`. Never return `phone` from browse endpoints; phone appears only in match results and notifications addressed to the person.
+4. **Privacy:** never return `password_hash`. Never return another user's `phone` until the recipient approves a contact request; only provide Call/Text actions after approval.
 5. **Frontend output:** build DOM with `el()` and `textContent`. Never use `innerHTML`, inline `onclick` attributes, inline styles or inline scripts (the Content-Security-Policy blocks them).
 6. **Secrets:** read configuration only through `server/config.js`. Never hard-code secrets; never commit `.env`; keep `.env.example` in sync when adding a variable, and document it in section 7.
 7. **Environment:** production must fail fast on weak configuration. Do not weaken checks in `config.js`.

@@ -10,7 +10,7 @@ Pass It On is a zero-dependency Node.js 22.13+ app. `server/` is the API, `publi
 1. The server decides. Authentication, authorization and validation live in `server/app.js`. Never put a security rule only in the frontend.
 2. New routes use `route(method, pattern, auth, handler)`: authenticate, check ownership, validate every field, then act. Add one success test and one failure test in `tests/`.
 3. SQL uses prepared statements with `?` only. Never build SQL from user text.
-4. Never return `password_hash`. Never return `phone` from browse endpoints; phone numbers appear only in match results and notifications addressed to the person, and are never printed in the UI (use a text action).
+4. Never return `password_hash`. Never return another user's `phone` until the recipient approves a contact exchange; then show the number only in approved notifications.
 5. In the frontend build DOM with `el()` and `textContent`. No `innerHTML`, inline `onclick`, inline styles or inline scripts (the Content-Security-Policy blocks them).
 6. Read configuration only through `server/config.js`. No hard-coded secrets. Never commit `.env`. Keep `.env.example` and the PRD's environment table in sync.
 7. Do not weaken production checks in `config.js`.

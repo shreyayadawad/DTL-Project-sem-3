@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: pass-it-on
+    runtime: node
+    plan: starter
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.13.0
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DB_PATH
+        value: /var/data/passiton.db
+    disk:
+      name: pass-it-on-data
+      mountPath: /var/data
+      sizeGB: 1

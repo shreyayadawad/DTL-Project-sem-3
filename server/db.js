@@ -47,16 +47,33 @@ CREATE TABLE IF NOT EXISTS wishlists (
   category TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS contact_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  requester_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  recipient_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  context_type TEXT NOT NULL CHECK (context_type IN ('buy','borrow')),
+  item TEXT NOT NULL,
+  context_details TEXT NOT NULL DEFAULT '',
+  listing_id INTEGER REFERENCES listings(id) ON DELETE SET NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','declined')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS notifications (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   to_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   seller_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   text TEXT NOT NULL,
   is_read INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  contact_request_id INTEGER REFERENCES contact_requests(id) ON DELETE SET NULL,
+  action TEXT NOT NULL DEFAULT '',
+  related_item TEXT NOT NULL DEFAULT '',
+  related_details TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_listings_seller ON listings(seller_id);
 CREATE INDEX IF NOT EXISTS idx_notes_user ON notifications(to_user_id);
+CREATE INDEX IF NOT EXISTS idx_contact_requests_recipient ON contact_requests(recipient_id, status);
 `;
 
 function openDb(file) {
@@ -66,6 +83,19 @@ function openDb(file) {
   const userColumns = db.prepare('PRAGMA table_info(users)').all();
   if (!userColumns.some(column => column.name === 'email')) {
     db.exec('ALTER TABLE users ADD COLUMN email TEXT');
+  }
+  const notificationColumns = new Set(db.prepare('PRAGMA table_info(notifications)').all().map(column => column.name));
+  if (!notificationColumns.has('contact_request_id')) {
+    db.exec('ALTER TABLE notifications ADD COLUMN contact_request_id INTEGER REFERENCES contact_requests(id) ON DELETE SET NULL');
+  }
+  if (!notificationColumns.has('action')) {
+    db.exec("ALTER TABLE notifications ADD COLUMN action TEXT NOT NULL DEFAULT ''");
+  }
+  if (!notificationColumns.has('related_item')) {
+    db.exec("ALTER TABLE notifications ADD COLUMN related_item TEXT NOT NULL DEFAULT ''");
+  }
+  if (!notificationColumns.has('related_details')) {
+    db.exec("ALTER TABLE notifications ADD COLUMN related_details TEXT NOT NULL DEFAULT ''");
   }
   db.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(email);
