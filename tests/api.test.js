@@ -74,12 +74,34 @@ test('startup cleanup removes only built-in demo accounts and their linked data'
     db.prepare(`INSERT INTO listings (seller_id, item, category, price, condition)
       VALUES (?, 'Real item', 'Other', 10, 'Good')`).run(realSellerId);
 
-    assert.equal(removeDemoData(db), 5);
+    assert.equal(removeDemoData(db), 10);
     assert.equal(removeDemoData(db), 0);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM users').get().n, 1);
     assert.equal(db.prepare('SELECT item FROM listings').get().item, 'Real item');
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sales').get().n, 0);
     assert.equal(demoUserCount, 5);
+  } finally {
+    db.close();
+  }
+});
+test('fixture cleanup removes the complete legacy demo set but preserves individual similar listings', () => {
+  const db = openDb(':memory:');
+  try {
+    seedDemo(db);
+    const demoEmails = ['rohan.k@rvce.edu.in', 'ananya.s@rvce.edu.in', 'vikram.p@rvce.edu.in', 'sneha.r@rvce.edu.in', 'karthik.m@rvce.edu.in'];
+    demoEmails.forEach((email, index) => {
+      db.prepare('UPDATE users SET email = ? WHERE email = ?').run(`legacy-demo-${index}@rvce.edu.in`, email);
+    });
+    const realSellerId = Number(db.prepare(`INSERT INTO users (name, email, phone, year, branch, password_hash)
+      VALUES ('Real Seller', 'real.seller@rvce.edu.in', '9111111198', '2nd year', 'CSE', 'test-hash')`).run().lastInsertRowid);
+    db.prepare(`INSERT INTO listings (seller_id, item, category, price, condition)
+      VALUES (?, 'Mattress', 'Hostel & transit', 650, 'Good')`).run(realSellerId);
+
+    assert.equal(removeDemoData(db), 5);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM listings').get().n, 1);
+    assert.equal(db.prepare('SELECT item, price FROM listings').get().item, 'Mattress');
+    assert.equal(db.prepare('SELECT price FROM listings').get().price, 650);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM users').get().n, 6);
   } finally {
     db.close();
   }

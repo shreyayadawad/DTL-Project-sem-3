@@ -94,7 +94,7 @@ Three environments, all configured by environment variables read in `server/conf
 | `NODE_ENV` | `development` | `test` | `production` |
 | Database | `data/passiton.db` | `:memory:` (wiped every run) | SQLite file at `DB_PATH`; free Render storage is ephemeral |
 | `JWT_SECRET` | optional (random per start) | optional | **required, 32+ random chars** |
-| Demo data | `SEED_DEMO=true` allowed | created by tests | never seeded; known legacy demo accounts and their linked records are removed at startup |
+| Demo data | `SEED_DEMO=true` allowed | created by tests | never seeded; known legacy demo accounts and the complete five-listing fixture set are removed at startup |
 | HTTPS | no | no | required (provided by the host) |
 
 **Variables** (copy `.env.example` to `.env`; `.env` is git-ignored)
@@ -107,7 +107,7 @@ Three environments, all configured by environment variables read in `server/conf
 | `TOKEN_TTL_HOURS` | 72 | How long a sign-in lasts |
 | `MAX_BODY_KB` | 1024 | Largest request body |
 | `LOGIN_MAX_FAILURES` / `LOGIN_WINDOW_MIN` | 5 / 10 | Failed-login limit per phone and IP |
-| `SEED_DEMO` | false | Adds demo users and listings to an empty development database; production also cleans up the known built-in demo accounts |
+| `SEED_DEMO` | false | Adds demo users and listings to an empty development database; production removes known demo accounts and the complete legacy fixture set |
 **Setup**
 ```
 node --version        # must be 22.13 or newer
@@ -264,13 +264,13 @@ Priority: **M** Must, **S** Should, **C** Could. Status: all M and S are impleme
 | End to end | Full user journeys through the API | Same suite (see section 16) |
 | Manual (browser) | UI, layout, camera upload, phone | Checklist below |
 
-Run with `npm test`. The current suite has **24 tests, all passing**.
+Run with `npm test`. The current suite has **25 tests, all passing**.
 
 **Automated test cases**
 | # | Test | Expected |
 |---|---|---|
 | 1–2 | Config: production without a strong `JWT_SECRET`; bad `NODE_ENV` / `PORT` | Refuses to start |
-| 3 | Demo seed and production cleanup | Development creates five demo users; production removes only those known demo accounts and linked fixture data, preserving other listings |
+| 3 | Demo seed and production cleanup | Development creates five demo users; production removes the known demo accounts or the complete five-listing fixture set, preserving individual similar listings |
 | 4 | Signup with bad phone/email, short name, bad year, short password | 400 |
 | 5 | Valid RVCE signup, then duplicate phone/email | 201 with token and no password; then 409 |
 | 6 | Existing phone account links RVCE email without losing saved data | Old token blocked until linked; email sign-in works after |

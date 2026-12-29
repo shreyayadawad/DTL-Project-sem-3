@@ -9,6 +9,13 @@ const DEMO_USERS = [
   ['Sneha R', 'sneha.r@rvce.edu.in', '9000000004', '4th year', 'ISE'],
   ['Karthik M', 'karthik.m@rvce.edu.in', '9000000005', '4th year', 'CSE'],
 ];
+const DEMO_LISTINGS = [
+  ['Scientific calculator', 'Tech & gadgets', 400, 'Good', '[]'],
+  ['Lab coat', 'Lab gear', 0, 'Used', '[]'],
+  ['Lab coat', 'Lab gear', 150, 'Like new', '[]'],
+  ['Mattress', 'Hostel & transit', 700, 'Good', '[]'],
+  ['First-year starter kit', 'Hostel & transit', 1200, 'Good', JSON.stringify(['bucket', 'lab coat', 'drafter', 'scientific calculator'])],
+];
 const DEMO_ACCOUNT_FILTER = DEMO_USERS.map(() => 'email = ?').join(' OR ');
 const DEMO_ACCOUNT_VALUES = DEMO_USERS.map(([, email]) => email);
 
@@ -26,18 +33,38 @@ function seedDemo(db) {
 }
 
 function removeDemoData(db) {
-  const exists = db.prepare(`SELECT 1 FROM users WHERE ${DEMO_ACCOUNT_FILTER} LIMIT 1`).get(...DEMO_ACCOUNT_VALUES);
-  if (!exists) return 0;
+  const demoUsers = db.prepare(`SELECT id FROM users WHERE ${DEMO_ACCOUNT_FILTER}`).all(...DEMO_ACCOUNT_VALUES);
+  const findListing = db.prepare(`SELECT id, seller_id FROM listings
+    WHERE status = 'active' AND item = ? AND category = ? AND price = ? AND condition = ? AND bundle = ?
+    ORDER BY id DESC LIMIT 1`);
+  const fixtureListings = DEMO_LISTINGS.map(values => findListing.get(...values));
+  const fixtureSellerIds = new Set(fixtureListings.filter(Boolean).map(listing => listing.seller_id));
+  const fixtureIds = fixtureListings.length === DEMO_LISTINGS.length &&
+    fixtureListings.every(Boolean) && fixtureSellerIds.size === DEMO_LISTINGS.length
+    ? fixtureListings.map(listing => listing.id)
+    : [];
+  if (!demoUsers.length && !fixtureIds.length) return 0;
 
   db.exec('BEGIN IMMEDIATE');
   try {
+    if (fixtureIds.length) {
+      db.prepare(`DELETE FROM notifications
+        WHERE listing_id IN (?,?,?,?,?)
+          OR contact_request_id IN (
+            SELECT id FROM contact_requests WHERE listing_id IN (?,?,?,?,?)
+          )`).run(...fixtureIds, ...fixtureIds);
+      db.prepare('DELETE FROM contact_requests WHERE listing_id IN (?,?,?,?,?)').run(...fixtureIds);
+      db.prepare('DELETE FROM sales WHERE listing_id IN (?,?,?,?,?)').run(...fixtureIds);
+      db.prepare('DELETE FROM listings WHERE id IN (?,?,?,?,?)').run(...fixtureIds);
+    }
+
     const salesFilter = `seller_id IN (SELECT id FROM users WHERE ${DEMO_ACCOUNT_FILTER})
       OR buyer_id IN (SELECT id FROM users WHERE ${DEMO_ACCOUNT_FILTER})`;
     db.prepare(`DELETE FROM sales WHERE ${salesFilter}`)
       .run(...DEMO_ACCOUNT_VALUES, ...DEMO_ACCOUNT_VALUES);
     const result = db.prepare(`DELETE FROM users WHERE ${DEMO_ACCOUNT_FILTER}`).run(...DEMO_ACCOUNT_VALUES);
     db.exec('COMMIT');
-    return Number(result.changes);
+    return Number(result.changes) + fixtureIds.length;
   } catch (error) {
     db.exec('ROLLBACK');
     throw error;
