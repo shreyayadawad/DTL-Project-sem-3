@@ -57,10 +57,11 @@ test('demo seed uses unique RVCE email accounts', () => {
     db.close();
   }
 });
-test('production cleanup removes only built-in demo accounts and their linked data', () => {
+test('startup cleanup removes only built-in demo accounts and their linked data', () => {
   const db = openDb(':memory:');
   try {
     seedDemo(db);
+    db.prepare('UPDATE users SET phone = ? WHERE email = ?').run('9000000099', 'rohan.k@rvce.edu.in');
     const demoUserCount = db.prepare('SELECT COUNT(*) AS n FROM users WHERE email IN (?,?,?,?,?)')
       .get('rohan.k@rvce.edu.in', 'ananya.s@rvce.edu.in', 'vikram.p@rvce.edu.in', 'sneha.r@rvce.edu.in', 'karthik.m@rvce.edu.in').n;
     const demoSellerId = db.prepare('SELECT id FROM users WHERE email = ?').get('rohan.k@rvce.edu.in').id;

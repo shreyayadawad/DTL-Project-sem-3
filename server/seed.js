@@ -9,8 +9,8 @@ const DEMO_USERS = [
   ['Sneha R', 'sneha.r@rvce.edu.in', '9000000004', '4th year', 'ISE'],
   ['Karthik M', 'karthik.m@rvce.edu.in', '9000000005', '4th year', 'CSE'],
 ];
-const DEMO_ACCOUNT_FILTER = DEMO_USERS.map(() => '(email = ? AND phone = ?)').join(' OR ');
-const DEMO_ACCOUNT_VALUES = DEMO_USERS.flatMap(([, email, phone]) => [email, phone]);
+const DEMO_ACCOUNT_FILTER = DEMO_USERS.map(() => 'email = ?').join(' OR ');
+const DEMO_ACCOUNT_VALUES = DEMO_USERS.map(([, email]) => email);
 
 function seedDemo(db) {
   if (db.prepare('SELECT COUNT(*) AS n FROM users').get().n > 0) return;
