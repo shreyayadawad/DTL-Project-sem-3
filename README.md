@@ -11,6 +11,13 @@ An RVCE hostel exchange for selling, giving away, buying, and borrowing items.
 
 The development configuration uses `mongodb://127.0.0.1:27017` and the database name `pass_it_on`. In MongoDB Compass, enter that URI in the connection field and choose **Save & Connect**. Compass is the client; the MongoDB server (`mongod`) must be running separately.
 
+If the MongoDB server is not already running, start it in a terminal and leave that terminal open:
+
+```bash
+mkdir -p data/mongodb
+mongod --dbpath data/mongodb
+```
+
 The application reads `MONGODB_URI` and `MONGODB_DB` from `.env` through `server/config.js`. The values in `.env.example` already match the local defaults. Start the website with `npm start`; its original frontend is at [http://localhost:3000](http://localhost:3000), and its API uses the configured MongoDB database.
 
 ## Run locally
