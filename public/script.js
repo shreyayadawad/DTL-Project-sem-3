@@ -289,10 +289,10 @@ $("#buyForm").addEventListener("submit", run(async e => {
   r.groups.forEach(g => {
     const group = el("div", "match-group");
     group.append(el("h3", "", g.item));
-    if (!g.matches.length) group.append(el("p", "empty", "No matching item in your listings. Other students' listings are hidden."));
+    if (!g.matches.length) group.append(el("p", "empty", "No sellers yet for this item."));
     else {
       const grid = el("div", "grid");
-      g.matches.forEach(m => grid.append(itemCard(m, false, m.mine ? null : {
+      g.matches.forEach(m => grid.append(itemCard(m, false, {
         label: "🛍️ Buy",
         run: async () => {
           const result = await api("/listings/" + m.id + "/buy", "POST", {});
@@ -309,7 +309,7 @@ $("#buyForm").addEventListener("submit", run(async e => {
   const sum = el("div", "card summary" + (r.fits ? " ok" : ""));
   sum.append(el("strong", "", `Cheapest combination: ₹${r.total} of your ₹${r.budget} budget.`));
   sum.append(el("p", "meta", r.fits
-    ? "Only your own listings are shown; other students' listings are hidden."
+    ? "Matches are from other students' active listings."
     : `That's ₹${r.total - r.budget} over budget. Try raising it or asking sellers to lower the price.`));
   if (r.missing.length) sum.append(el("p", "meta", "Not found yet: " + r.missing.join(", ") + ". Use “Save as alert” to hear when they're listed."));
   out.prepend(sum);

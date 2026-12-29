@@ -8,7 +8,7 @@
 ---
 
 ## 1. Overview
-Pass It On lets RVCE hostellites **sell, buy, give away and borrow** everyday campus items such as lab coats, calculators, mattresses, components and books. Signed-in students browse and budget-match against **their own active listings only**; other students' listings are hidden from those screens. Students can **borrow items for a time slot** (for example, a lab coat from 11:30 to 13:30), and can **save a list** to be alerted when a matching item is listed.
+Pass It On lets RVCE hostellites **sell, buy, give away and borrow** everyday campus items such as lab coats, calculators, mattresses, components and books. Signed-in students browse all students' active listings and budget-match against other students' active listings; their own listings are excluded from matching. Students can **borrow items for a time slot** (for example, a lab coat from 11:30 to 13:30), and can **save a list** to be alerted when a matching item is listed.
 
 **Problem:** seniors leave with usable items; juniors pay retail for things they need briefly. Existing campus marketplaces are listing-based and do not cover borrowing, budget matching or free giveaways.
 
@@ -16,12 +16,12 @@ Pass It On lets RVCE hostellites **sell, buy, give away and borrow** everyday ca
 **Goals**
 1. Create an account and sign in within a minute; only signed-in users can see anything else.
 2. List an item with a photo and price in under a minute (price 0 = free).
-3. Filter and budget-match against the signed-in user's own active listings.
+3. Browse all students' active listings and budget-match against other students' active listings.
 4. Request or offer a borrow slot and get matched.
 5. Save a list and get an alert when a match appears.
 6. Protect user data: hashed passwords, signed sessions, owner-only changes, RVCE-domain accounts, and phone numbers shared only after consent.
 
-**Non-Goals (this version):** online payments, delivery, in-site chat, native apps, admin dashboard, and showing other students' listings in Browse or Buy matching.
+**Non-Goals (this version):** online payments, delivery, in-site chat, native apps, and admin dashboard.
 
 ## 3. Users and Stakeholders
 | Stakeholder | Role | Needs |
@@ -153,13 +153,13 @@ SEED_DEMO=true npm start   # with demo data (login rohan.k@rvce.edu.in / demo123
 | `POST /api/signup` | no | Create an `@rvce.edu.in` account; returns token and user |
 | `POST /api/signin` | no | Sign in with RVCE email and password |
 | `GET /api/me` | ✓ | Current user |
-| `GET /api/listings?category=&free=1` | ✓ | Browse only the signed-in user's active listings; **no phone numbers** |
+| `GET /api/listings?category=&free=1` | ✓ | Browse all students' active listings; identifies the current user's own items, **no phone numbers** |
 | `GET /api/listings/mine` | ✓ | Your own listings |
 | `POST /api/listings` | ✓ | Create; also creates alerts for matching saved lists |
 | `DELETE /api/listings/:id` | ✓ owner | Permanently remove your listing and its notifications |
 | `POST /api/listings/:id/sold` | ✓ owner | Record a selected pending/accepted buyer, remove the listing and related notifications, and notify the buyer |
 | `POST /api/listings/:id/buy` | ✓ | Send a known listing owner an in-site purchase and phone-exchange request |
-| `POST /api/match` | ✓ | Items + budget (+ category) → matches only the signed-in user's listings; no phone |
+| `POST /api/match` | ✓ | Items + budget (+ category) → matches other students' active listings, excluding the current user's items; seller identity but no phone |
 | `POST /api/borrow` | ✓ | Post need/offer for a slot; matching students receive in-site notifications |
 | `POST/GET /api/wishlists`, `DELETE /api/wishlists/:id` | ✓ owner | Saved lists |
 | `GET /api/notifications`, `POST /api/notifications/read` | ✓ owner | Alerts |
@@ -194,7 +194,7 @@ SEED_DEMO=true npm start   # with demo data (login rohan.k@rvce.edu.in / demo123
 | Resource | Read | Create | Change / delete |
 |---|---|---|---|
 | Public pages and `/api/health`, signup, signin | anyone | anyone | n/a |
-| Listings (browse/match) | signed-in users, **only their own listings and without phone** | signed-in | **owner only** (403 otherwise) |
+| Listings (browse/match) | signed-in users, all active listings without phone; matching excludes the current user's own listings | signed-in | **owner only** (403 otherwise) |
 | Other-student contact details | name/year/branch may be shown for a match or request; phone is returned and displayed only in an alert for an approved contact exchange | n/a | n/a |
 | Borrow posts | not listed; matches for your own post show identity only, with phone exchange controlled by recipient approval | signed-in | n/a |
 | Saved lists (wishlists) | **owner only** | signed-in | **owner only** (404 for others) |
@@ -279,7 +279,7 @@ Run with `npm test`. The current suite has **23 tests, all passing**.
 | 9 | No token, garbage token, tampered token, valid token | 401, 401, 401, 200 |
 | 10 | Delete a listing as non-owner, owner, owner again | 403, 200, 404; row is absent from SQLite |
 | 11 | Seller sale: multiple eligible buyers, wrong owner, invalid buyer and repeat sale | Correct sale saved without photo; listing and linked notifications removed; selected buyer notified; 403/400/404 failures |
-| 12 | Browse and match visibility | Each user sees only their own active listings; results never include another user's listing |
+| 12 | Cross-account browse and match | Another signed-in user sees the seller's active listing and can match it; the seller's phone is not returned |
 | 13 | Purchase request and approval | Owner can approve; both phones appear only after approval |
 | 14 | Older purchase notifications | Existing alerts become actionable without duplicate notifications |
 | 15 | Declined contact request | Requester gets no phone number |
@@ -297,9 +297,9 @@ Run with `npm test`. The current suite has **23 tests, all passing**.
 2. Sign up → home opens; refresh → still signed in; sign out → back to sign up.
 3. Non-RVCE email is rejected; wrong password shows an error; existing RVCE account switches to sign in.
 4. List an item with a camera photo on a phone; it appears on Home and under "Your listings".
-5. Browse and budget-match results contain only listings owned by the signed-in user.
+5. Browse on another signed-in account and confirm it shows the seller's active listing; budget matching finds another student's listing but never the current user's own item.
 6. Category chips and Free-only filter change the Home list.
-7. Buy matching uses only your listings; it does not expose another student's listings.
+7. Buy matching offers other students' listings; seller identity is visible, but phone numbers stay hidden until contact exchange approval.
 8. Buy an item: seller receives a phone-exchange request; decline keeps numbers private; approval displays both students' phone numbers in their Alerts.
 9. Borrow/lend: matching urgent request or lend offer appears in Alerts; phone exchange requires recipient approval.
 10. Try `<b>test</b>` as an item name: it must show as plain text.
@@ -307,7 +307,7 @@ Run with `npm test`. The current suite has **23 tests, all passing**.
 12. As a seller with buyer requests, mark the item sold, select the buyer if there are several, and confirm the listing disappears.
 
 ## 16. End-to-End Scenarios
-**E2E-1: owner-only listing view.** Student signs in → Browse shows their active items only → budget matching can return only their own listings; other owners' listings are not exposed in either feed.
+**E2E-1: shared marketplace.** Seller lists an active item → another signed-in student sees it in Browse and can find it through budget matching → the seller receives the purchase and phone-exchange request → phone numbers remain private until approval.
 **E2E-2: alert journey (automated, test 21).**
 1. Junior and senior sign up.
 2. Junior searches "arduino uno", finds nothing, saves an alert (budget ₹500, Project components).
@@ -353,7 +353,7 @@ These rules are also in `AGENTS.md` at the project root. They are for AI coding 
 | Low adoption | Launch at semester end when seniors clear rooms; share in hostel WhatsApp groups |
 
 ## 19. Success Metrics
-Registered users and weekly actives · listings created and given away · owner-only listing matches · borrow requests fulfilled · alerts that led to a connection.
+Registered users and weekly actives · listings created and given away · cross-account listing matches · borrow requests fulfilled · alerts that led to a connection.
 
 ## 20. Roadmap
 **Next:** RVCE mailbox verification and password reset · cloud or object storage for photos.

@@ -15,7 +15,7 @@ npm start
 
 The app serves the website and API at [http://localhost:3000](http://localhost:3000). Local data is stored in `data/passiton.db`; set `DB_PATH` in `.env` to use a different file. Copy `.env.example` to `.env` to customize settings. Never commit `.env` or the database file.
 
-Browse and budget-match results are limited to the signed-in user's own active listings. Listings from other users are not shown in those screens.
+Browse shows all students' active listings, so an item listed from one device is visible to other signed-in students. Budget matching searches other students' active listings and excludes your own. Sellers can only change or remove their own listings; phone numbers remain private unless a contact exchange is approved.
 
 For automatic restarts during development, use `npm run dev`. Optional demo data can be loaded into an empty development database with `SEED_DEMO=true npm start`.
 
