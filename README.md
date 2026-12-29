@@ -7,6 +7,12 @@ An RVCE hostel exchange for selling, giving away, buying, and borrowing items.
 - Node.js 22.13 or newer
 - MongoDB (local, or a MongoDB Atlas cluster)
 
+## Connect to local MongoDB
+
+The development configuration uses `mongodb://127.0.0.1:27017` and the database name `pass_it_on`. In MongoDB Compass, enter that URI in the connection field and choose **Save & Connect**. Compass is the client; the MongoDB server (`mongod`) must be running separately.
+
+The application reads `MONGODB_URI` and `MONGODB_DB` from `.env` through `server/config.js`. The values in `.env.example` already match the local defaults. Start the website with `npm start`; its original frontend is at [http://localhost:3000](http://localhost:3000), and its API uses the configured MongoDB database.
+
 ## Run locally
 
 ```bash
@@ -14,37 +20,15 @@ npm install
 npm start
 ```
 
-Copy `.env.example` to `.env` and set `MONGODB_URI` and `MONGODB_DB` first. Open [http://localhost:3000](http://localhost:3000). For automatic restarts during development, use `npm run dev`. Optional demo data can be loaded into an empty development database with `SEED_DEMO=true npm start`.
+For automatic restarts during development, use `npm run dev`. Optional demo data can be loaded into an empty development database with `SEED_DEMO=true npm start`.
 
 ## Tests
 
 ```bash
 npm test
-dashboard/.venv/bin/python -m unittest dashboard/test_app.py
 ```
 
-Node tests create an isolated `mongodb-memory-server` instance and never use the configured application database. The Python command runs the dashboard helper tests.
-
-## Admin dashboard
-
-The Streamlit dashboard is separate from the website. Use Python 3.10 or newer and install its listed dependencies:
-
-```bash
-python3 -m venv dashboard/.venv
-source dashboard/.venv/bin/activate
-pip install -r dashboard/requirements.txt
-cp dashboard/.streamlit/secrets.toml.example dashboard/.streamlit/secrets.toml
-```
-
-Edit `dashboard/.streamlit/secrets.toml` with a MongoDB URI for a **read-only database user**, the database name, and a strong `ADMIN_PASSWORD`, then run:
-
-```bash
-streamlit run dashboard/app.py
-```
-
-The dashboard checks the admin password before connecting to MongoDB, masks emails, and never selects or displays phone numbers or password hashes.
-
-To host on Streamlit Community Cloud, connect the GitHub repository, set `dashboard/app.py` as the app file, and add `MONGODB_URI`, `MONGODB_DB`, and `ADMIN_PASSWORD` in the app's Streamlit secrets settings. Use a separate MongoDB user with read-only access to the application database; do not use the website's read-write credentials. The example secrets file contains placeholders only and must not be used as credentials.
+The tests use a disposable `mongodb-memory-server` instance and never connect to the configured application database.
 
 The app stores application data in MongoDB. Copy `.env.example` to `.env` and set `MONGODB_URI` and `MONGODB_DB`. Never commit `.env`.
 
