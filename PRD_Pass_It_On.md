@@ -52,13 +52,11 @@ flowchart LR
   S --> A[Auth: scrypt + signed tokens]
   S --> Z[Authorization checks per route]
   S --> V[Validation]
-  S --> R[MongoDB repositories]
-  R --> D[(MongoDB)]
-  R --> G[(GridFS photo storage)]
+  S --> D[(SQLite database)]
   S -- serves --> P[public/ static files]
 ```
 - **Style:** one server process that serves both the static frontend and a JSON API under `/api`. Same origin, so no CORS setup is needed.
-- **Layers:** `public/` (presentation) → `server/app.js` (routes: authenticate → authorize → validate → act) → `server/repositories/` (data access) → MongoDB. Listing photos are stored in GridFS, separately from listing documents.
+- **Layers:** `public/` (presentation) → `server/app.js` (routes: authenticate → authorize → validate → act) → `server/db.js` (data).
 - **Trust boundary:** the browser is untrusted. Every rule that matters (who can delete, who sees phone numbers, what is valid) is enforced on the server; the frontend only displays results.
 - **Request lifecycle:** security headers → route lookup → token check → body size limit and JSON parse → validation → handler → JSON response.
 
@@ -66,8 +64,7 @@ flowchart LR
 ```
 pass-it-on/
 ├── public/        index.html, style.css, script.js      (frontend)
-├── server/        config.js, auth.js, db.js, repositories/, app.js, seed.js, index.js
-│                  migrate-sqlite.js (one-time legacy import)
+├── server/        config.js, auth.js, db.js, app.js, seed.js, index.js
 ├── tests/         api.test.js                           (API + end-to-end)
 ├── .env.example   environment template
 ├── AGENTS.md      instructions for AI coding agents
@@ -78,15 +75,15 @@ pass-it-on/
 | Layer | Choice | Why |
 |---|---|---|
 | Markup / style / logic | HTML5, CSS3, vanilla JavaScript (ES2022) | Course requirement; no build step |
-| Server | Node.js 22.13+ using built-in `http` | Small, built-in HTTP server |
-| Database | MongoDB using the official Node.js driver | Document storage, indexes, validation, and GridFS |
+| Server | Node.js 22.13+ using built-in `http` | Zero dependencies, nothing to install |
+| Database | SQLite via built-in `node:sqlite` | One file, real SQL, constraints, easy backup |
 | Password hashing | `crypto.scrypt` with a random salt per user | Slow, memory-hard hashing |
 | Sessions | HMAC-SHA256 signed token (JWT format), expiry in the token | Stateless, simple |
-| Testing | `node:test`, built-in `fetch`, and `mongodb-memory-server` | Disposable test database; tests never connect to production data |
+| Testing | `node:test` and `assert`, built-in `fetch` | No test framework to install |
 | Tools | VS Code, Chrome DevTools, Git/GitHub, curl or Postman | Standard |
-| Hosting | Render and MongoDB Atlas | Render hosts the Node service; Atlas stores persistent data |
+| Hosting | Render free web service for demos; persistent-disk host for durable use | SQLite needs writable storage; Render free storage is ephemeral |
 
-The only application dependency is the official `mongodb` driver. Tests use `mongodb-memory-server` as a development dependency.
+*Note:* `node:sqlite` is marked experimental in Node 22 and prints a warning on start. It works well for this project. If your hosting provider offers an older Node, port `server/db.js` to `better-sqlite3`; the rest of the code does not change.
 
 ## 7. Environment Definition
 Three environments, all configured by environment variables read in `server/config.js`.
@@ -95,7 +92,7 @@ Three environments, all configured by environment variables read in `server/conf
 |---|---|---|---|
 | Purpose | Daily work | Automated tests | Real users |
 | `NODE_ENV` | `development` | `test` | `production` |
-| Database | MongoDB at `MONGODB_URI` / `MONGODB_DB` | Disposable in-memory MongoDB instance | MongoDB Atlas |
+| Database | `data/passiton.db` | `:memory:` (wiped every run) | SQLite file at `DB_PATH`; free Render storage is ephemeral |
 | `JWT_SECRET` | optional (random per start) | optional | **required, 32+ random chars** |
 | Demo data | `SEED_DEMO=true` allowed | created by tests | never seeded |
 | HTTPS | no | no | required (provided by the host) |
@@ -105,9 +102,7 @@ Three environments, all configured by environment variables read in `server/conf
 |---|---|---|
 | `NODE_ENV` | development | Environment name; anything else is rejected |
 | `PORT` | 3000 | Port to listen on |
-| `MONGODB_URI` | local MongoDB in development | MongoDB connection string; required in production |
-| `MONGODB_DB` | `pass_it_on` in development | Database name; required in production |
-| `SQLITE_MIGRATION_PATH` | `./data/passiton.db` | Source SQLite file used only by `npm run migrate:sqlite` |
+| `DB_PATH` | `./data/passiton.db` | Database file, or `:memory:` |
 | `JWT_SECRET` | random in dev | Secret that signs tokens; the server refuses to start in production without a strong one |
 | `TOKEN_TTL_HOURS` | 72 | How long a sign-in lasts |
 | `MAX_BODY_KB` | 1024 | Largest request body |
@@ -121,7 +116,7 @@ npm start             # http://localhost:3000
 npm test              # runs all tests
 SEED_DEMO=true npm start   # with demo data (login rohan.k@rvce.edu.in / demo1234)
 ```
-**Production checklist:** set `NODE_ENV=production`, `MONGODB_URI`, `MONGODB_DB`, and a long random `JWT_SECRET` (for example `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"`); serve over HTTPS; configure MongoDB backups.
+**Production checklist:** set `NODE_ENV=production` and a long random `JWT_SECRET`; serve over HTTPS. On Render free, `DB_PATH=/tmp/passiton.db` is demo-only because the filesystem may reset. For durable user data, deploy on a host with a persistent disk and point `DB_PATH` to that disk; back up the database file regularly.
 
 ## 8. Frontend Plan
 **Pages (views in one HTML file):** Auth (sign up / sign in), Home (browse), Sell, Buy, Borrow/Lend, Alerts.
@@ -146,9 +141,7 @@ SEED_DEMO=true npm start   # with demo data (login rohan.k@rvce.edu.in / demo123
 |---|---|
 | `config.js` | Reads and validates environment variables |
 | `auth.js` | Password hashing, token signing/verifying, login rate limiter |
-| `db.js` | Connects to MongoDB, applies document validators and indexes, configures GridFS |
-| `repositories/` | Owns database queries and domain data-access operations |
-| `migrate-sqlite.js` | Copies the legacy SQLite dataset into MongoDB once |
+| `db.js` | Opens SQLite and creates tables |
 | `app.js` | Routes, validation, authorization, security headers, static files |
 | `seed.js` | Optional demo data |
 | `index.js` | Starts the server |
@@ -163,8 +156,8 @@ SEED_DEMO=true npm start   # with demo data (login rohan.k@rvce.edu.in / demo123
 | `GET /api/listings?category=&free=1` | ✓ | Browse; **no phone numbers** |
 | `GET /api/listings/mine` | ✓ | Your own listings |
 | `POST /api/listings` | ✓ | Create; also creates alerts for matching saved lists |
-| `DELETE /api/listings/:id` | ✓ owner | Permanently remove your listing, its photo, and its notifications |
-| `POST /api/listings/:id/sold` | ✓ owner | Record the selected eligible buyer, permanently remove the listing and its artifacts, and notify that buyer |
+| `DELETE /api/listings/:id` | ✓ owner | Permanently remove your listing and its notifications |
+| `POST /api/listings/:id/sold` | ✓ owner | Record a selected pending/accepted buyer, remove the listing and related notifications, and notify the buyer |
 | `POST /api/listings/:id/buy` | ✓ | Send the listing owner an in-site purchase and phone-exchange request |
 | `POST /api/match` | ✓ | Items + budget (+ category) → matches with seller name/year/branch, total, missing items; no phone |
 | `POST /api/borrow` | ✓ | Post need/offer for a slot; matching students receive in-site notifications |
@@ -178,8 +171,8 @@ SEED_DEMO=true npm start   # with demo data (login rohan.k@rvce.edu.in / demo123
 - *Total:* sum of the cheapest match for each item; `fits` is true if the total is within budget.
 - *Borrow:* opposite type, different person, same date, similar item, and the lender's window must **cover** the borrower's slot.
 - *Alerts:* when a listing is created, every other user's saved list is checked (price within budget, category fits, an item matches) and a notification is stored.
-- *Requests:* clicking Buy creates an in-site phone-exchange request for the listing owner. A matching urgent borrow request (🚨) creates the same request for the lender; when a lend offer matches a borrower, the borrower gets an alert and can request the exchange. The recipient may approve or decline. Both phone numbers remain private unless approved, then each notification shows the approved number without Call or Text buttons.
-- *Sales:* a seller can mark a listing sold only after a pending or accepted buyer request exists. The seller selects the buyer, confirms, then a photo-free sale record is stored, the listing/photo/listing notifications are permanently deleted, and the selected buyer receives a website notification.
+- *Requests:* clicking Buy creates an in-site phone-exchange request for the listing owner. A matching urgent borrow request (🚨) creates the same request for the lender; when a lend offer matches a borrower, the borrower gets an alert and can request the exchange. The recipient may approve or decline. Both phone numbers remain private unless approved, then both people see the approved number in their in-site notifications.
+- *Sales:* a seller may mark a listing sold if there is at least one pending or accepted purchase request, choose which requester bought it, and confirm. The server stores sale details without the photo, permanently deletes the listing and its linked notifications, and notifies the selected buyer.
 - *Live alerts:* the unread badge checks for updates periodically while the site is open.
 
 **Error format:** `{ "error": "message" }` with 400 (invalid input), 401 (not signed in), 403 (not allowed), 404, 405, 409 (duplicate), 413 (too large), 429 (too many attempts), 500.
@@ -187,7 +180,7 @@ SEED_DEMO=true npm start   # with demo data (login rohan.k@rvce.edu.in / demo123
 ## 10. Authentication (who are you?)
 - **Sign up:** name, RVCE email ending in `@rvce.edu.in`, 10-digit phone, year, branch, optional hostel, password (6+ characters). Email and phone are unique.
 - **Sign in:** RVCE email + password. The API rejects addresses outside the RVCE domain; it does not yet verify mailbox ownership by email link or OTP.
-- **Existing accounts:** `npm run migrate:sqlite` imports the existing SQLite dataset into MongoDB without dropping the source data. An old phone-based account can link its RVCE email from sign-up by entering its existing phone and password once; subsequent sign-ins use email.
+- **Existing accounts:** startup migrates the existing SQLite schema without dropping user data. An old phone-based account can link its RVCE email from sign-up by entering its existing phone and password once; subsequent sign-ins use email.
 - **Password storage:** `scrypt` with a unique 16-byte salt; only `salt:hash` is stored. The password is never returned or logged.
 - **Password comparison:** constant-time. Wrong email and wrong password give the same message, so attackers cannot learn which emails exist.
 - **Brute-force protection:** after `LOGIN_MAX_FAILURES` failures within `LOGIN_WINDOW_MIN`, that email + IP gets 429.
@@ -207,21 +200,21 @@ SEED_DEMO=true npm start   # with demo data (login rohan.k@rvce.edu.in / demo123
 | Notifications | **owner only** | created by the server | owner marks read |
 | Other users' password hashes | **nobody** | n/a | n/a |
 
-**Database authorization:** the browser never touches the database. Only the server does, through the repository layer. MongoDB collection validators, unique/query indexes, and route-level validation enforce the stored data shape; ownership is checked in the route and again in scoped repository operations where possible. Database credentials are only loaded through `server/config.js` and must never be committed.
+**Database authorization:** the browser never touches the database. Only the server does, using prepared statements with `?` placeholders (no SQL built from user text), foreign keys with `ON DELETE CASCADE`, and `CHECK` constraints (price ≥ 0, borrow type). Ownership is checked in the handler *and* in the query where possible (for example `DELETE ... WHERE id = ? AND user_id = ?`). The database file must have file permissions limited to the app's user and must never be inside `public/`.
 
-## 12. Database Design (MongoDB)
-| Collection | Fields |
+## 12. Database Design (SQLite)
+| Table | Columns |
 |---|---|
-| `users` | name, unique lowercase email, phone (optional), year, branch, hostel, passwordHash, role, createdAt, updatedAt |
-| `listings` | sellerId, item, category, price, condition, bundle, photoId reference, status, createdAt, updatedAt, optional soldAt |
-| `buyRequests` | listingId, buyerId, sellerId, status, createdAt, updatedAt |
-| `borrowPosts` | userId, type (lender/borrower), item, date, fromTime, toTime, status, timestamps |
-| `contactRequests` | requesterId, recipientId, contextType, item, contextDetails, optional listingId, status, timestamps |
-| `wishlists` | userId, items, budget, category, timestamps |
-| `notifications` | recipientId, actorId, text, read status, optional request/listing references, action/details, timestamps |
-| `sales` | listingId, item, category, price, seller and buyer identities, soldAt; deliberately no photo |
+| `users` | id, name, email (unique, RVCE domain), phone (unique), year, branch, hostel, password_hash, created_at |
+| `listings` | id, seller_id → users, item, category, price, condition, photo, bundle (JSON list), status, created_at |
+| `borrow_posts` | id, user_id → users, type (need/offer), item, date, from_time, to_time, created_at |
+| `wishlists` | id, user_id → users, items (JSON list), budget, category, created_at |
+| `contact_requests` | id, requester_id → users, recipient_id → users, context_type, item, context_details, listing_id, status, created_at, updated_at |
+| `buy_requests` | id, listing_id → listings, buyer_id → users, seller_id → users, status (pending/accepted/rejected), created_at, updated_at |
+| `notifications` | id, to_user_id → users, seller_id → users (notification actor), text, is_read, contact_request_id, listing_id, action, related item/details, created_at |
+| `sales` | id, listing_id (retained after listing removal), item, category, price, seller and buyer identity snapshots, sold_at; no photo |
 
-Collections use MongoDB document validation and timestamps. Indexes include unique email, listing seller/status/creation time and text search on item, plus request, notification, wishlist, and sale lookup indexes. Photos are stored in GridFS, not embedded in listing documents. The one-time `npm run migrate:sqlite` command reads the old SQLite file read-only and imports users, listings and their photos, borrow posts, contact requests, wishlists, and notifications; its migration marker prevents duplicate import on rerun.
+The SQLite database at `data/passiton.db` is the local dataset. Startup applies additive schema migrations so existing user/listing data is retained. Listing removal uses SQL `DELETE` (not a soft-delete), and SQLite secure deletion is enabled. Photos are stored as small data URLs (about 40 KB after resizing) to keep the project simple. For scale, move them to file or object storage and keep only the URL in the table. Render's free service has no persistent disk, so its SQLite file can be lost on restart or redeploy; use a persistent-disk host for real user data.
 
 ## 13. Functional Requirements
 Priority: **M** Must, **S** Should, **C** Could. Status: all M and S are implemented and tested.
@@ -237,7 +230,7 @@ Priority: **M** Must, **S** Should, **C** Could. Status: all M and S are impleme
 | FR-S2 | Starter-kit listings with included items | S |
 | FR-S3 | Browse with category chips and Free-only filter | M |
 | FR-S4 | View and remove your own listings | M |
-| FR-S5 | Select a buyer and permanently remove a listing after sale; save sale details and notify the buyer | M |
+| FR-S5 | Select an eligible buyer, record a photo-free sale, permanently remove the listing, and notify the buyer | M |
 | FR-B1 | Buy list + budget → matches per item, cheapest first, total and fit-to-budget message | M |
 | FR-B2 | Matches include starter kits that contain the item; optional category filter | S |
 | FR-B3 | One-tap 1st-year starter list | S |
@@ -252,25 +245,25 @@ Priority: **M** Must, **S** Should, **C** Could. Status: all M and S are impleme
 | FR-X2 | Ratings, return reminders, hostel-block filter | C |
 
 ## 14. Non-Functional Requirements
-- **Security:** hashed passwords, signed tokens, rate-limited login, input validation on every field, repository-only MongoDB queries, request size cap, path-traversal protection, headers (`nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, Content-Security-Policy).
+- **Security:** hashed passwords, signed tokens, rate-limited login, input validation on every field, parameterised SQL, request size cap, path-traversal protection, headers (`nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, Content-Security-Policy).
 - **Privacy:** phone numbers are never shown in browse results or before approval. Neither party receives the other's number until the recipient approves a contact-exchange request; after approval, each student's Alerts displays the other person's phone number.
 - **Performance:** home page loads in under 3 seconds on hostel Wi-Fi; photo resize keeps requests small.
-- **Reliability:** database constraints prevent bad data even if a bug slips into the code.
+- **Reliability:** database constraints prevent bad data even if a bug slips into the code; free Render storage is not durable.
 - **Accessibility and responsiveness:** keyboard usable, visible focus, works from 360 px width.
 - **Browser support:** current Chrome, Edge, Safari, Firefox.
-- **Maintainability:** one runtime dependency (the official MongoDB driver); simple built-in HTTP server and test runner.
+- **Maintainability:** no runtime dependencies; one command to run and one to test.
 
 ## 15. Testing
 **Layers**
 | Layer | What | How |
 |---|---|---|
 | Unit-style | Configuration rules | `loadConfig` called with fake environments |
-| API | Every route's success and failure cases | Real server on a random port, disposable MongoDB, `fetch` |
+| API | Every route's success and failure cases | Real server on a random port, in-memory database, `fetch` |
 | Security | Auth, authorization, privacy, injection, oversized and malformed input | Same suite |
 | End to end | Full user journeys through the API | Same suite (see section 16) |
 | Manual (browser) | UI, layout, camera upload, phone | Checklist below |
 
-Run with `npm test`. The current suite has **27 passing tests**. Tests use `mongodb-memory-server`; they never connect to the configured production database.
+Run with `npm test`. The current suite has **23 tests, all passing**.
 
 **Automated test cases**
 | # | Test | Expected |
@@ -283,21 +276,20 @@ Run with `npm test`. The current suite has **27 passing tests**. Tests use `mong
 | 7 | Stored password | Is `salt:hash`, not the plain text |
 | 8 | Sign in by RVCE email: right / wrong / repeated wrong | 200 / 401 / 429 |
 | 9 | No token, garbage token, tampered token, valid token | 401, 401, 401, 200 |
-| 10 | Delete a listing as non-owner, owner, owner again | 403, 200, 404; MongoDB document is absent |
-| 11 | Sale: seller selects one of several buyers | Sale stores selected buyer and no photo; listing, photo, and listing notifications are removed; selected buyer is notified |
-| 12 | Sale by another user and repeated sale | 403 for another user; 404 after removal |
-| 13 | Browse vs purchase match | Both hide seller phone; purchase match shows seller name/year/branch |
-| 14 | Purchase request and approval | Owner can approve; both phones appear only after approval |
-| 15 | Older purchase notifications | Existing alerts become actionable without duplicate notifications |
-| 16 | Declined contact request | Requester gets no phone number |
-| 17 | Another user's saved list | Not visible, cannot delete (404) |
-| 18 | Negative price, unknown category, `javascript:` photo, 2 MB body, broken JSON | 400, 400, 400, 413, 400 |
-| 19 | Query-like text in an item name | Stored as plain text; database remains available |
-| 20 | Static files, headers, `..%2F` path trick | 200 with headers; 403/404 |
-| 21 | Matching: order, bundles, missing items, total, category, free filter | As specified |
-| 22 | Borrow coverage, invalid slot, repeat submission | Only covering lender matches; 400; no duplicate row |
-| 23 | Borrow/lend phone exchange | Both directions require approval; no numbers before approval |
-| 24 | End to end alert journey | See section 16 |
+| 10 | Delete a listing as non-owner, owner, owner again | 403, 200, 404; row is absent from SQLite |
+| 11 | Seller sale: multiple eligible buyers, wrong owner, invalid buyer and repeat sale | Correct sale saved without photo; listing and linked notifications removed; selected buyer notified; 403/400/404 failures |
+| 12 | Browse vs purchase match | Both hide seller phone; purchase match shows seller name/year/branch |
+| 13 | Purchase request and approval | Owner can approve; both phones appear only after approval |
+| 14 | Older purchase notifications | Existing alerts become actionable without duplicate notifications |
+| 15 | Declined contact request | Requester gets no phone number |
+| 16 | Another user's saved list | Not visible, cannot delete (404) |
+| 17 | Negative price, unknown category, `javascript:` photo, 2 MB body, broken JSON | 400, 400, 400, 413, 400 |
+| 18 | SQL text in an item name | Stored as plain text; database intact |
+| 19 | Static files, headers, `..%2F` path trick | 200 with headers; 403/404 |
+| 20 | Matching: order, bundles, missing items, total, category, free filter | As specified |
+| 21 | Borrow coverage, invalid slot, repeat submission | Only covering lender matches; 400; no duplicate row |
+| 22 | Borrow/lend phone exchange | Both directions require approval; no numbers before approval |
+| 23 | End to end alert journey | See section 16 |
 
 **Manual checklist (browser)**
 1. Fresh browser opens on sign up only; no menu visible.
@@ -328,21 +320,21 @@ Run with `npm test`. The current suite has **27 passing tests**. Tests use `mong
 These rules are also in `AGENTS.md` at the project root. They are for AI coding assistants (and new teammates) working on this repository.
 
 **Project facts**
-- Node.js 22.13+ app: `server/` (API) and `public/` (frontend). No frameworks, no build step. The permitted dependencies are the official `mongodb` driver and the development-only `mongodb-memory-server`; ask before adding anything else.
+- Zero-dependency Node.js 22.13+ app: `server/` (API) and `public/` (frontend). No frameworks, no build step. Do not add dependencies without asking.
 - Commands: `npm start` (run), `npm run dev` (auto-restart), `npm test` (all tests). Run `npm test` before and after every change.
 
 **Rules**
 1. **Server decides.** Authentication, authorization and validation live in `server/app.js`. Never move a security rule into the frontend only.
 2. **New routes** use the existing `route(method, pattern, auth, handler)` pattern: authenticate (`auth: true` unless truly public), authorize ownership, validate every field with the helpers, then act. Add at least one success test and one failure test in `tests/`.
-3. **Database access:** route handlers call repository methods; MongoDB queries remain in `server/repositories/`.
-4. **Privacy:** never return password hashes or another user's email or phone. Show a phone number only in approved contact-exchange notifications.
+3. **SQL:** prepared statements with `?` only. Never build SQL from user text.
+4. **Privacy:** never return `password_hash`. Never return another user's `phone` until the recipient approves a contact request; then show the number only in approved notifications.
 5. **Frontend output:** build DOM with `el()` and `textContent`. Never use `innerHTML`, inline `onclick` attributes, inline styles or inline scripts (the Content-Security-Policy blocks them).
 6. **Secrets:** read configuration only through `server/config.js`. Never hard-code secrets; never commit `.env`; keep `.env.example` in sync when adding a variable, and document it in section 7.
 7. **Environment:** production must fail fast on weak configuration. Do not weaken checks in `config.js`.
 8. **Style:** small functions, clear names, comments that explain *why*. Keep the frontend plain HTML, CSS and vanilla JS.
 9. **Docs:** update this PRD (API table, requirements, tests) when behaviour changes.
 
-**Definition of Done for an agent task:** tests added and passing; dependency allowlist respected; security rules above respected; PRD updated; a short summary of what changed and how it was checked.
+**Definition of Done for an agent task:** tests added and passing; no new dependencies; security rules above respected; PRD updated; a short summary of what changed and how it was checked.
 
 **Do not:** disable or loosen tests to make them pass, store plain-text passwords, expose other users' data, log passwords or tokens, or edit files outside the project folder.
 
@@ -350,10 +342,10 @@ These rules are also in `AGENTS.md` at the project root. They are for AI coding 
 | Risk | Mitigation |
 |---|---|
 | Strangers join | Enforce the RVCE email domain; add mailbox verification and a report/block option |
-| Phone number misuse | Require explicit approval before showing either student's number |
+| Phone number misuse | Require recipient approval before showing either student's number |
 | Brute-force sign-in | Rate limit implemented; consider CAPTCHA if abused |
-| Database loss | Configure regular backups in MongoDB Atlas and verify restores |
-| Migration interruption | Deterministic legacy IDs and a migration marker support safe reruns |
+| Database loss | Render free is ephemeral; use a persistent-disk host and regular backups for durable data |
+| `node:sqlite` still experimental | Isolated in `db.js`; swap to `better-sqlite3` if needed |
 | Photos make the database large | Resize now; move to file/object storage if it grows |
 | Single server process | Fine for one college; add a process manager and monitoring before launch |
 | Low adoption | Launch at semester end when seniors clear rooms; share in hostel WhatsApp groups |

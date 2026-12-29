@@ -34,8 +34,6 @@ function loadConfig(env = process.env) {
     if (!secret || secret === 'change-me' || secret.length < 32) {
       throw new Error('JWT_SECRET must be set to 32+ random characters in production');
     }
-    if (!env.MONGODB_URI) throw new Error('MONGODB_URI is required in production');
-    if (!env.MONGODB_DB) throw new Error('MONGODB_DB is required in production');
   } else if (!secret || secret === 'change-me') {
     secret = crypto.randomBytes(32).toString('hex'); // dev/test only: sessions reset on restart
   }
@@ -43,9 +41,7 @@ function loadConfig(env = process.env) {
   return Object.freeze({
     nodeEnv,
     port: int(env.PORT, 3000, 'PORT', 0),
-    mongoUri: env.MONGODB_URI || (nodeEnv === 'development' ? 'mongodb://127.0.0.1:27017' : ''),
-    mongoDb: env.MONGODB_DB || (nodeEnv === 'development' ? 'pass_it_on' : ''),
-    sqliteMigrationPath: env.SQLITE_MIGRATION_PATH || env.DB_PATH || path.join(ROOT, 'data', 'passiton.db'),
+    dbPath: env.DB_PATH || (nodeEnv === 'test' ? ':memory:' : path.join(ROOT, 'data', 'passiton.db')),
     jwtSecret: secret,
     tokenTtlHours: int(env.TOKEN_TTL_HOURS, 72, 'TOKEN_TTL_HOURS'),
     maxBodyKb: int(env.MAX_BODY_KB, 1024, 'MAX_BODY_KB'),

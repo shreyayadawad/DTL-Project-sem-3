@@ -9,13 +9,6 @@
   "scripts": {
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
-    "migrate:sqlite": "node server/migrate-sqlite.js",
     "test": "node --test"
-  },
-  "dependencies": {
-    "mongodb": "^7.10.1"
-  },
-  "devDependencies": {
-    "mongodb-memory-server": "^12.1.0"
   }
 }
