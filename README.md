@@ -34,9 +34,31 @@ By default, the source is `data/passiton.db`. Set `SQLITE_MIGRATION_PATH` if the
 
 ```bash
 npm test
+dashboard/.venv/bin/python -m unittest dashboard/test_app.py
 ```
 
-Tests create an isolated `mongodb-memory-server` instance and never use the configured application database.
+Node tests create an isolated `mongodb-memory-server` instance and never use the configured application database. The Python command runs the dashboard helper tests.
+
+## Admin dashboard
+
+The Streamlit dashboard is separate from the website. Use Python 3.10 or newer and install its listed dependencies:
+
+```bash
+python3 -m venv dashboard/.venv
+source dashboard/.venv/bin/activate
+pip install -r dashboard/requirements.txt
+cp dashboard/.streamlit/secrets.toml.example dashboard/.streamlit/secrets.toml
+```
+
+Edit `dashboard/.streamlit/secrets.toml` with a MongoDB URI for a **read-only database user**, the database name, and a strong `ADMIN_PASSWORD`, then run:
+
+```bash
+streamlit run dashboard/app.py
+```
+
+The dashboard checks the admin password before connecting to MongoDB, masks emails, and never selects or displays phone numbers or password hashes.
+
+To host on Streamlit Community Cloud, connect the GitHub repository, set `dashboard/app.py` as the app file, and add `MONGODB_URI`, `MONGODB_DB`, and `ADMIN_PASSWORD` in the app's Streamlit secrets settings. Use a separate MongoDB user with read-only access to the application database; do not use the website's read-write credentials. The example secrets file contains placeholders only and must not be used as credentials.
 
 ## Deploy to Render
 

@@ -55,6 +55,7 @@ flowchart LR
   S --> R[MongoDB repositories]
   R --> D[(MongoDB)]
   R --> G[GridFS listing photos]
+  H[Separate Streamlit admin dashboard] -- "read-only user" --> D
   S -- serves --> P[public/ static files]
 ```
 - **Style:** one server process that serves both the static frontend and a JSON API under `/api`. Same origin, so no CORS setup is needed.
@@ -67,7 +68,7 @@ flowchart LR
 pass-it-on/
 ├── public/        index.html, style.css, script.js      (frontend)
 ├── server/        config.js, auth.js, db.js, app.js, seed.js, index.js, repositories/
-├── dashboard/     Streamlit admin dashboard (separate app)
+├── dashboard/     Streamlit admin dashboard, requirements, secrets example and tests
 ├── tests/         api.test.js                           (API + end-to-end)
 ├── .env.example   environment template
 ├── AGENTS.md      instructions for AI coding agents
@@ -84,6 +85,7 @@ pass-it-on/
 | Password hashing | `crypto.scrypt` with a random salt per user | Slow, memory-hard hashing |
 | Sessions | HMAC-SHA256 signed token (JWT format), expiry in the token | Stateless, simple |
 | Testing | `node:test`, `assert`, built-in `fetch`, `mongodb-memory-server` | Tests use an isolated MongoDB and no real database |
+| Admin dashboard | Streamlit, PyMongo, pandas, Plotly | Separate read-only app |
 | Tools | VS Code, Chrome DevTools, Git/GitHub, curl or Postman | Standard |
 | Hosting | Render and MongoDB Atlas | Hosted app and persistent database; no SQLite disk |
 
@@ -226,6 +228,9 @@ Every application document has `createdAt` and `updatedAt` timestamps. MongoDB J
 
 Indexes include unique email and phone values when present; listing sellerId, status, createdAt, and item text; request ownership/status; and notification/sale lookup. Deleting a listing also removes its GridFS photo and linked notifications. `npm run migrate:sqlite` performs the one-time SQLite import with deterministic IDs and a migration marker.
 
+### Separate admin dashboard
+`dashboard/app.py` connects to the same MongoDB using a database account with read-only privileges. It requires `ADMIN_PASSWORD` from Streamlit secrets and compares it with `hmac.compare_digest` before loading data. It masks email addresses, does not select phone numbers or password hashes, and provides overview metrics, charts, filtered tables, search, CSV export, and refresh. Run locally with `streamlit run dashboard/app.py`; for hosting, configure the three dashboard secrets in Streamlit Community Cloud. Its dependencies are only Streamlit, PyMongo, pandas, and Plotly.
+
 ## 13. Functional Requirements
 Priority: **M** Must, **S** Should, **C** Could. Status: all M and S are implemented and tested.
 
@@ -267,12 +272,13 @@ Priority: **M** Must, **S** Should, **C** Could. Status: all M and S are impleme
 | Layer | What | How |
 |---|---|---|
 | Unit-style | Configuration rules | `loadConfig` called with fake environments |
-| API | Every route's success and failure cases | Real server on a random port, in-memory database, `fetch` |
+| API | Every route's success and failure cases | Real server on a random port, isolated `mongodb-memory-server`, `fetch` |
 | Security | Auth, authorization, privacy, injection, oversized and malformed input | Same suite |
 | End to end | Full user journeys through the API | Same suite (see section 16) |
+| Dashboard | Email masking and combined filters | `python -m unittest dashboard/test_app.py` |
 | Manual (browser) | UI, layout, camera upload, phone | Checklist below |
 
-Run with `npm test`. The current suite has **25 tests, all passing**.
+Run with `npm test` and `python -m unittest dashboard/test_app.py`.
 
 **Automated test cases**
 | # | Test | Expected |
@@ -330,8 +336,8 @@ Run with `npm test`. The current suite has **25 tests, all passing**.
 These rules are also in `AGENTS.md` at the project root. They are for AI coding assistants (and new teammates) working on this repository.
 
 **Project facts**
-- Node.js 22.13+ app: `server/` (API) and `public/` (frontend). No frameworks or build step. The only allowed Node dependencies are `mongodb` and test-only `mongodb-memory-server`.
-- Commands: `npm start` (run), `npm run dev` (auto-restart), `npm test` (all tests). Run `npm test` before and after every change.
+- Node.js 22.13+ app: `server/` (API) and `public/` (frontend). No frameworks or build step. The only allowed Node dependencies are `mongodb` and test-only `mongodb-memory-server`; dashboard Python dependencies are limited to Streamlit, PyMongo, pandas, and Plotly.
+- Commands: `npm start` (run), `npm run dev` (auto-restart), `npm test` (Node tests), `python -m unittest dashboard/test_app.py` (dashboard tests). Run relevant tests after changes.
 
 **Rules**
 1. **Server decides.** Authentication, authorization and validation live in `server/app.js`. Never move a security rule into the frontend only.
@@ -344,7 +350,7 @@ These rules are also in `AGENTS.md` at the project root. They are for AI coding 
 8. **Style:** small functions, clear names, comments that explain *why*. Keep the frontend plain HTML, CSS and vanilla JS.
 9. **Docs:** update this PRD (API table, requirements, tests) when behaviour changes.
 
-**Definition of Done for an agent task:** tests added and passing; no new dependencies; security rules above respected; PRD updated; a short summary of what changed and how it was checked.
+**Definition of Done for an agent task:** tests added and passing; only allowlisted dependencies used; security rules above respected; PRD updated; a short summary of what changed and how it was checked.
 
 **Do not:** disable or loosen tests to make them pass, store plain-text passwords, expose other users' data, log passwords or tokens, or edit files outside the project folder.
 
@@ -352,7 +358,7 @@ These rules are also in `AGENTS.md` at the project root. They are for AI coding 
 | Risk | Mitigation |
 |---|---|
 | Strangers join | Enforce the RVCE email domain; add mailbox verification and a report/block option |
-| Phone number misuse | Keep digits out of the UI; the text action opens the device's messaging app |
+| Phone number misuse | Keep numbers hidden until the other student approves the phone exchange; display them only in approved notifications |
 | Brute-force sign-in | Rate limit implemented; consider CAPTCHA if abused |
 | Database loss | Regular backups of the database file; persistent disk in production |
 | `node:sqlite` still experimental | Isolated in `db.js`; swap to `better-sqlite3` if needed |

@@ -3,8 +3,9 @@
 Pass It On is a Node.js 22.13+ app. `server/` is the API, `public/` is the frontend (plain HTML, CSS, JavaScript), and MongoDB stores application data. Full details are in `PRD_Pass_It_On.md`.
 
 ## Commands
-- `npm start` runs the app, `npm run dev` restarts on changes, `npm test` runs all tests.
-- Run `npm test` before and after every change.
+- `npm start` runs the app, `npm run dev` restarts on changes, `npm test` runs the Node tests.
+- `python -m unittest dashboard/test_app.py` runs the dashboard helper tests.
+- Run the relevant tests before and after each change.
 
 ## Rules
 1. The server decides. Authentication, authorization and validation live in `server/app.js`. Never put a security rule only in the frontend.
