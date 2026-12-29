@@ -156,6 +156,19 @@ async function createApp(cfg, options = {}) {
     return { ok: true };
   });
 
+  route('POST', new RegExp(`^/api/listings/${ID}/sold$`), true, async ({ user, body, params }) => {
+    const listing = await db.listingById(params[0]);
+    if (!listing || listing.status === 'sold') throw new HttpError(404, 'Listing not found');
+    if (listing.sellerId.toHexString() !== user.id) throw new HttpError(403, 'You can only mark your own listing as sold');
+    const buyerId = String(body.buyerId ?? '').trim();
+    if (!/^[a-f\d]{24}$/i.test(buyerId)) throw bad('Choose a buyer who requested this listing');
+    const result = await db.completeSale(params[0], user.id, buyerId);
+    if (result.status === 'missing') throw new HttpError(404, 'Listing not found');
+    if (result.status === 'buyer-not-eligible') throw bad('That student has no active request for this listing');
+    if (result.status === 'already-completed') throw new HttpError(409, 'This listing has already been marked as sold');
+    return { ok: true };
+  });
+
   route('POST', new RegExp(`^/api/listings/${ID}/buy$`), true, async ({ user, params }) => {
     const listing = await db.listingById(params[0]);
     if (!listing || listing.status !== 'active') throw new HttpError(404, 'Listing not found');

@@ -214,6 +214,32 @@ async function renderMine() {
   if (!listings.length) return box.append(el("p", "empty", "Nothing listed yet. Your items will show up here."));
   listings.forEach(l => {
     const c = itemCard(l);
+    const buyers = (l.buyRequests || []).filter(request => request.buyer?.id);
+    if (buyers.length) {
+      const sold = el("button", "btn ghost small", "Sold - remove from listings");
+      sold.type = "button";
+      sold.addEventListener("click", run(async () => {
+        let selected = buyers[0];
+        if (buyers.length > 1) {
+          const options = buyers.map((request, index) =>
+            `${index + 1}. ${request.buyer.name} (${request.buyer.year}, ${request.buyer.branch})`).join("\n");
+          const answer = window.prompt(`Which buyer purchased ${l.item}?\n${options}\nEnter a number:`, "1");
+          if (answer === null) return;
+          const choice = Number(answer) - 1;
+          if (!Number.isInteger(choice) || choice < 0 || choice >= buyers.length) {
+            toast("Enter a number from the buyer list.");
+            return;
+          }
+          selected = buyers[choice];
+        }
+        const buyer = selected.buyer;
+        if (!window.confirm(`Confirm ${l.item} was sold to ${buyer.name} (${buyer.year}, ${buyer.branch})? The listing will be permanently removed.`)) return;
+        await api("/listings/" + l.id + "/sold", "POST", { buyerId: buyer.id });
+        await renderMine();
+        toast("Sale recorded and listing removed.");
+      }));
+      c.querySelector(".body").append(sold);
+    }
     const del = el("button", "btn ghost small", "Remove");
     del.onclick = run(async () => { await api("/listings/" + l.id, "DELETE"); await renderMine(); });
     c.querySelector(".body").append(del);

@@ -137,6 +137,74 @@ test('only the owner can delete a listing', async () => {
   assert.equal(await app.db.listings.countDocuments({ _id: listingKey }), 0);
   assert.equal((await call('DELETE', `/api/listings/${id}`, null, a)).status, 404);
 });
+test('seller records the selected buyer, removes listing artifacts, and cannot repeat the sale', async () => {
+  const seller = await signup('9444444461', 'Seller Sam');
+  const firstBuyer = await signup('9444444462', 'Buyer Bea');
+  const chosenBuyer = await signup('9444444463', 'Buyer Cal');
+  const listing = await call('POST', '/api/listings', {
+    item: 'Desk lamp', category: 'Hostel & transit', price: 100, condition: 'Good',
+    photo: 'data:image/jpeg;base64,aGVsbG8=',
+  }, seller.data.token);
+  const listingId = listing.data.listing.id;
+  const listingKey = (await app.db.listingById(listingId))._id;
+  const photoId = (await app.db.listingById(listingId)).photoId;
+  await call('POST', `/api/listings/${listingId}/buy`, {}, firstBuyer.data.token);
+  await call('POST', `/api/listings/${listingId}/buy`, {}, chosenBuyer.data.token);
+
+  const ownListings = await call('GET', '/api/listings/mine', null, seller.data.token);
+  const ownListing = ownListings.data.listings.find(item => item.id === listingId);
+  assert.equal(ownListing.buyRequests.length, 2);
+  assert.ok(ownListing.buyRequests.some(request => request.buyer.name === 'Buyer Bea'));
+  assert.ok(ownListing.buyRequests.some(request => request.buyer.name === 'Buyer Cal'));
+
+  const result = await call('POST', `/api/listings/${listingId}/sold`, {
+    buyerId: chosenBuyer.data.user.id,
+  }, seller.data.token);
+  assert.equal(result.status, 200);
+  const sale = await app.db.sales.findOne({ listingId: listingKey });
+  assert.equal(sale.item, 'Desk lamp');
+  assert.equal(sale.price, 100);
+  assert.equal(sale.sellerName, 'Seller Sam');
+  assert.equal(sale.buyerName, 'Buyer Cal');
+  assert.equal(sale.buyerYear, '2nd year');
+  assert.equal(Object.hasOwn(sale, 'photo'), false);
+  assert.equal(Object.hasOwn(sale, 'photoId'), false);
+  assert.equal(await app.db.listings.countDocuments({ _id: listingKey }), 0);
+  assert.equal(await app.db.db.collection('listingPhotos.files').countDocuments({ _id: photoId }), 0);
+  assert.equal(await app.db.notifications.countDocuments({ listingId: listingKey }), 0);
+  assert.equal(await app.db.buyRequests.countDocuments({ listingId: listingKey, status: 'rejected' }), 1);
+  assert.equal(await app.db.buyRequests.countDocuments({ listingId: listingKey, status: 'accepted' }), 1);
+
+  const buyerNotifications = (await call('GET', '/api/notifications', null, chosenBuyer.data.token)).data.notifications;
+  const saleNotification = buyerNotifications.find(notification => /marked Desk lamp as sold to you/.test(notification.text));
+  assert.ok(saleNotification);
+  assert.equal(saleNotification.contact, null);
+  assert.equal('phone' in saleNotification.actor, false);
+  assert.equal(JSON.stringify(saleNotification).includes('9444444461'), false);
+  assert.equal((await call('GET', '/api/notifications', null, firstBuyer.data.token)).data.notifications.length, 0);
+  assert.equal((await call('POST', `/api/listings/${listingId}/sold`, {
+    buyerId: chosenBuyer.data.user.id,
+  }, seller.data.token)).status, 404);
+});
+test('only the listing owner can record a sale', async () => {
+  const seller = await signup('9444444471', 'Seller Sue');
+  const buyer = await signup('9444444472', 'Buyer Bo');
+  const other = await signup('9444444473', 'Other Ollie');
+  const listing = await call('POST', '/api/listings', {
+    item: 'Desk fan', category: 'Hostel & transit', price: 80, condition: 'Good',
+  }, seller.data.token);
+  const listingKey = (await app.db.listingById(listing.data.listing.id))._id;
+  await call('POST', `/api/listings/${listing.data.listing.id}/buy`, {}, buyer.data.token);
+  assert.equal((await call('POST', `/api/listings/${listing.data.listing.id}/sold`, {
+    buyerId: 'f'.repeat(24),
+  }, seller.data.token)).status, 400);
+  const result = await call('POST', `/api/listings/${listing.data.listing.id}/sold`, {
+    buyerId: buyer.data.user.id,
+  }, other.data.token);
+  assert.equal(result.status, 403);
+  assert.ok(await app.db.listingById(listing.data.listing.id));
+  assert.equal(await app.db.sales.countDocuments({ listingId: listingKey }), 0);
+});
 test('listing photos are stored in GridFS and removed with their listing', async () => {
   const owner = (await signup('9444444491', 'Photo Owner')).data.token;
   const created = await call('POST', '/api/listings', {

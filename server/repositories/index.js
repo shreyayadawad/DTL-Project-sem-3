@@ -166,6 +166,90 @@ class PassItOnStore {
     await this.listings.deleteOne({ _id: key });
     return listing;
   }
+  async completeSale(id, sellerId, buyerId) {
+    const listingKey = objectId(id);
+    const sellerKey = objectId(sellerId);
+    const buyerKey = objectId(buyerId);
+    if (!listingKey || !sellerKey || !buyerKey) return { status: 'missing' };
+
+    const listing = await this.listings.findOne({
+      _id: listingKey,
+      sellerId: sellerKey,
+      status: { $in: ['active', 'reserved'] },
+    });
+    if (!listing) return { status: 'missing' };
+
+    const request = await this.buyRequests.findOne({
+      listingId: listingKey,
+      sellerId: sellerKey,
+      buyerId: buyerKey,
+      status: { $in: ['pending', 'accepted'] },
+    });
+    if (!request) return { status: 'buyer-not-eligible' };
+
+    const [seller, buyer] = await Promise.all([
+      this.users.findOne({ _id: sellerKey }, { projection: { name: 1, year: 1 } }),
+      this.users.findOne({ _id: buyerKey }, { projection: { name: 1, year: 1 } }),
+    ]);
+    if (!seller || !buyer) throw new Error('Sale participants are missing');
+
+    const soldAt = now();
+    const sale = {
+      listingId: listingKey,
+      item: listing.item,
+      category: listing.category,
+      price: listing.price,
+      sellerId: sellerKey,
+      sellerName: seller.name,
+      sellerYear: seller.year,
+      buyerId: buyerKey,
+      buyerName: buyer.name,
+      buyerYear: buyer.year,
+      soldAt,
+      createdAt: soldAt,
+      updatedAt: soldAt,
+    };
+    let saleId;
+    try {
+      saleId = (await this.sales.insertOne(sale)).insertedId;
+    } catch (error) {
+      if (error.code === 11000) return { status: 'already-completed' };
+      throw error;
+    }
+
+    try {
+      await this.buyRequests.updateMany({
+        listingId: listingKey,
+        status: { $in: ['pending', 'accepted'] },
+      }, { $set: { status: 'rejected', updatedAt: soldAt } });
+      await this.buyRequests.updateOne(
+        { _id: request._id },
+        { $set: { status: 'accepted', updatedAt: soldAt } },
+      );
+      const removed = await this.listings.deleteOne({
+        _id: listingKey,
+        sellerId: sellerKey,
+        status: { $in: ['active', 'reserved'] },
+      });
+      if (!removed.deletedCount) {
+        await this.sales.deleteOne({ _id: saleId });
+        return { status: 'missing' };
+      }
+    } catch (error) {
+      await this.sales.deleteOne({ _id: saleId });
+      throw error;
+    }
+
+    await this.notifications.deleteMany({ listingId: listingKey });
+    if (listing.photoId) await this.deletePhoto(idString(listing.photoId));
+    await this.addNotification(
+      idString(buyerKey),
+      idString(sellerKey),
+      `${seller.name} marked ${listing.item} as sold to you.`,
+      { relatedItem: listing.item },
+    );
+    return { status: 'completed', sale: { ...sale, _id: saleId } };
+  }
   async createBuyRequest(listing, buyerId) {
     const listingId = listing._id;
     const buyer = objectId(buyerId);

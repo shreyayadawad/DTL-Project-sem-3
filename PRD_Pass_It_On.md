@@ -164,6 +164,7 @@ SEED_DEMO=true npm start   # with demo data (login rohan.k@rvce.edu.in / demo123
 | `GET /api/listings/mine` | ✓ | Your own listings |
 | `POST /api/listings` | ✓ | Create; also creates alerts for matching saved lists |
 | `DELETE /api/listings/:id` | ✓ owner | Permanently remove your listing, its photo, and its notifications |
+| `POST /api/listings/:id/sold` | ✓ owner | Record the selected eligible buyer, permanently remove the listing and its artifacts, and notify that buyer |
 | `POST /api/listings/:id/buy` | ✓ | Send the listing owner an in-site purchase and phone-exchange request |
 | `POST /api/match` | ✓ | Items + budget (+ category) → matches with seller name/year/branch, total, missing items; no phone |
 | `POST /api/borrow` | ✓ | Post need/offer for a slot; matching students receive in-site notifications |
@@ -177,7 +178,8 @@ SEED_DEMO=true npm start   # with demo data (login rohan.k@rvce.edu.in / demo123
 - *Total:* sum of the cheapest match for each item; `fits` is true if the total is within budget.
 - *Borrow:* opposite type, different person, same date, similar item, and the lender's window must **cover** the borrower's slot.
 - *Alerts:* when a listing is created, every other user's saved list is checked (price within budget, category fits, an item matches) and a notification is stored.
-- *Requests:* clicking Buy creates an in-site phone-exchange request for the listing owner. A matching urgent borrow request (🚨) creates the same request for the lender; when a lend offer matches a borrower, the borrower gets an alert and can request the exchange. The recipient may approve or decline. Both phone numbers remain private unless approved, then both people receive in-site notifications with Call and Text actions.
+- *Requests:* clicking Buy creates an in-site phone-exchange request for the listing owner. A matching urgent borrow request (🚨) creates the same request for the lender; when a lend offer matches a borrower, the borrower gets an alert and can request the exchange. The recipient may approve or decline. Both phone numbers remain private unless approved, then each notification shows the approved number without Call or Text buttons.
+- *Sales:* a seller can mark a listing sold only after a pending or accepted buyer request exists. The seller selects the buyer, confirms, then a photo-free sale record is stored, the listing/photo/listing notifications are permanently deleted, and the selected buyer receives a website notification.
 - *Live alerts:* the unread badge checks for updates periodically while the site is open.
 
 **Error format:** `{ "error": "message" }` with 400 (invalid input), 401 (not signed in), 403 (not allowed), 404, 405, 409 (duplicate), 413 (too large), 429 (too many attempts), 500.
@@ -235,6 +237,7 @@ Priority: **M** Must, **S** Should, **C** Could. Status: all M and S are impleme
 | FR-S2 | Starter-kit listings with included items | S |
 | FR-S3 | Browse with category chips and Free-only filter | M |
 | FR-S4 | View and remove your own listings | M |
+| FR-S5 | Select a buyer and permanently remove a listing after sale; save sale details and notify the buyer | M |
 | FR-B1 | Buy list + budget → matches per item, cheapest first, total and fit-to-budget message | M |
 | FR-B2 | Matches include starter kits that contain the item; optional category filter | S |
 | FR-B3 | One-tap 1st-year starter list | S |
@@ -267,7 +270,7 @@ Priority: **M** Must, **S** Should, **C** Could. Status: all M and S are impleme
 | End to end | Full user journeys through the API | Same suite (see section 16) |
 | Manual (browser) | UI, layout, camera upload, phone | Checklist below |
 
-Run with `npm test`. The current suite has **25 passing tests**. Tests use `mongodb-memory-server`; they never connect to the configured production database.
+Run with `npm test`. The current suite has **27 passing tests**. Tests use `mongodb-memory-server`; they never connect to the configured production database.
 
 **Automated test cases**
 | # | Test | Expected |
@@ -281,18 +284,20 @@ Run with `npm test`. The current suite has **25 passing tests**. Tests use `mong
 | 8 | Sign in by RVCE email: right / wrong / repeated wrong | 200 / 401 / 429 |
 | 9 | No token, garbage token, tampered token, valid token | 401, 401, 401, 200 |
 | 10 | Delete a listing as non-owner, owner, owner again | 403, 200, 404; MongoDB document is absent |
-| 11 | Browse vs purchase match | Both hide seller phone; purchase match shows seller name/year/branch |
-| 12 | Purchase request and approval | Owner can approve; both phones appear only after approval |
-| 13 | Older purchase notifications | Existing alerts become actionable without duplicate notifications |
-| 14 | Declined contact request | Requester gets no phone number |
-| 15 | Another user's saved list | Not visible, cannot delete (404) |
-| 16 | Negative price, unknown category, `javascript:` photo, 2 MB body, broken JSON | 400, 400, 400, 413, 400 |
-| 17 | Query-like text in an item name | Stored as plain text; database remains available |
-| 18 | Static files, headers, `..%2F` path trick | 200 with headers; 403/404 |
-| 19 | Matching: order, bundles, missing items, total, category, free filter | As specified |
-| 20 | Borrow coverage, invalid slot, repeat submission | Only covering lender matches; 400; no duplicate row |
-| 21 | Borrow/lend phone exchange | Both directions require approval; no numbers before approval |
-| 22 | End to end alert journey | See section 16 |
+| 11 | Sale: seller selects one of several buyers | Sale stores selected buyer and no photo; listing, photo, and listing notifications are removed; selected buyer is notified |
+| 12 | Sale by another user and repeated sale | 403 for another user; 404 after removal |
+| 13 | Browse vs purchase match | Both hide seller phone; purchase match shows seller name/year/branch |
+| 14 | Purchase request and approval | Owner can approve; both phones appear only after approval |
+| 15 | Older purchase notifications | Existing alerts become actionable without duplicate notifications |
+| 16 | Declined contact request | Requester gets no phone number |
+| 17 | Another user's saved list | Not visible, cannot delete (404) |
+| 18 | Negative price, unknown category, `javascript:` photo, 2 MB body, broken JSON | 400, 400, 400, 413, 400 |
+| 19 | Query-like text in an item name | Stored as plain text; database remains available |
+| 20 | Static files, headers, `..%2F` path trick | 200 with headers; 403/404 |
+| 21 | Matching: order, bundles, missing items, total, category, free filter | As specified |
+| 22 | Borrow coverage, invalid slot, repeat submission | Only covering lender matches; 400; no duplicate row |
+| 23 | Borrow/lend phone exchange | Both directions require approval; no numbers before approval |
+| 24 | End to end alert journey | See section 16 |
 
 **Manual checklist (browser)**
 1. Fresh browser opens on sign up only; no menu visible.
@@ -305,6 +310,7 @@ Run with `npm test`. The current suite has **25 passing tests**. Tests use `mong
 8. Borrow/lend: matching urgent request or lend offer appears in Alerts; phone exchange requires recipient approval.
 9. Try `<b>test</b>` as an item name: it must show as plain text.
 10. Test at 360 px width and with the keyboard only (Tab through forms).
+11. As a seller with buyer requests, mark the item sold, select the buyer if there are several, and confirm the listing disappears.
 
 ## 16. End-to-End Scenarios
 **E2E-1: the starter-kit junior.** Junior signs up → opens Buy → taps starter list, sets ₹2000 → sees seller options and a total → requests a phone exchange from a seller.
