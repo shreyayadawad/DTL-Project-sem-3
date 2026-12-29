@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { loadConfig } = require('../server/config');
 const { createApp } = require('../server/app');
 const { openDb } = require('../server/db');
-const { seedDemo } = require('../server/seed');
+const { seedDemo, removeDemoData } = require('../server/seed');
 
 let app, base;
 const cfg = loadConfig({ NODE_ENV: 'test', DB_PATH: ':memory:', LOGIN_MAX_FAILURES: '3' });
@@ -53,6 +53,32 @@ test('demo seed uses unique RVCE email accounts', () => {
     seedDemo(db);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM users').get().n, 5);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM users WHERE email NOT LIKE '%@rvce.edu.in'").get().n, 0);
+  } finally {
+    db.close();
+  }
+});
+test('production cleanup removes only built-in demo accounts and their linked data', () => {
+  const db = openDb(':memory:');
+  try {
+    seedDemo(db);
+    const demoUserCount = db.prepare('SELECT COUNT(*) AS n FROM users WHERE email IN (?,?,?,?,?)')
+      .get('rohan.k@rvce.edu.in', 'ananya.s@rvce.edu.in', 'vikram.p@rvce.edu.in', 'sneha.r@rvce.edu.in', 'karthik.m@rvce.edu.in').n;
+    const demoSellerId = db.prepare('SELECT id FROM users WHERE email = ?').get('rohan.k@rvce.edu.in').id;
+    const demoBuyerId = db.prepare('SELECT id FROM users WHERE email = ?').get('ananya.s@rvce.edu.in').id;
+    db.prepare(`INSERT INTO sales (listing_id, item, category, price, seller_id, seller_name, seller_year, buyer_id, buyer_name, buyer_year)
+      VALUES (1, 'Demo sale', 'Other', 1, ?, 'Rohan K', '3rd year', ?, 'Ananya S', '2nd year')`)
+      .run(demoSellerId, demoBuyerId);
+    const realSellerId = Number(db.prepare(`INSERT INTO users (name, email, phone, year, branch, password_hash)
+      VALUES ('Real Seller', 'real.seller@rvce.edu.in', '9111111199', '2nd year', 'CSE', 'test-hash')`).run().lastInsertRowid);
+    db.prepare(`INSERT INTO listings (seller_id, item, category, price, condition)
+      VALUES (?, 'Real item', 'Other', 10, 'Good')`).run(realSellerId);
+
+    assert.equal(removeDemoData(db), 5);
+    assert.equal(removeDemoData(db), 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM users').get().n, 1);
+    assert.equal(db.prepare('SELECT item FROM listings').get().item, 'Real item');
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sales').get().n, 0);
+    assert.equal(demoUserCount, 5);
   } finally {
     db.close();
   }

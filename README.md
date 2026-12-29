@@ -17,7 +17,7 @@ The app serves the website and API at [http://localhost:3000](http://localhost:3
 
 Browse shows all students' active listings, so an item listed from one device is visible to other signed-in students. Budget matching searches other students' active listings and excludes your own. Sellers can only change or remove their own listings; phone numbers remain private unless a contact exchange is approved.
 
-For automatic restarts during development, use `npm run dev`. Optional demo data can be loaded into an empty development database with `SEED_DEMO=true npm start`.
+For automatic restarts during development, use `npm run dev`. Optional demo data can be loaded into an empty development database with `SEED_DEMO=true npm start`. Production never seeds demo data and removes the app's known built-in demo accounts and their linked records at startup, while preserving other accounts and listings.
 
 ## Tests
 
@@ -53,6 +53,6 @@ The deployment uses SQLite at `/tmp/passiton.db`. **Render's free web service ha
 | `MAX_BODY_KB` | Optional | Defaults to `1024` |
 | `LOGIN_MAX_FAILURES` | Optional | Defaults to `5` |
 | `LOGIN_WINDOW_MIN` | Optional | Defaults to `10` |
-| `SEED_DEMO` | Optional | Defaults to `false`; production ignores demo seeding |
+| `SEED_DEMO` | Optional | Defaults to `false`; production never seeds demos and cleans up known built-in demo accounts |
 
 Production startup fails if `JWT_SECRET` is missing or shorter than 32 characters. Render generates this secret from the Blueprint configuration. The app needs no separate TLS certificate because HTTPS is handled by Render.
