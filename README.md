@@ -15,6 +15,8 @@ npm start
 
 The app serves the website and API at [http://localhost:3000](http://localhost:3000). Local data is stored in `data/passiton.db`; set `DB_PATH` in `.env` to use a different file. Copy `.env.example` to `.env` to customize settings. Never commit `.env` or the database file.
 
+Browse and budget-match results are limited to the signed-in user's own active listings. Listings from other users are not shown in those screens.
+
 For automatic restarts during development, use `npm run dev`. Optional demo data can be loaded into an empty development database with `SEED_DEMO=true npm start`.
 
 ## Tests

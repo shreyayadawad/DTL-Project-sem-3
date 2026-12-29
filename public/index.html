@@ -38,11 +38,11 @@
 
     <div class="tiles">
       <button class="tile t-sell" data-go="sell"><span class="big">🏷️</span><strong>Sell or give away</strong><span>Snap a photo, set a price. ₹0 makes you a legend.</span><i>→</i></button>
-      <button class="tile t-buy" data-go="buy"><span class="big">🛍️</span><strong>Find what I need</strong><span>Drop a list and a budget. We find the sellers.</span><i>→</i></button>
+      <button class="tile t-buy" data-go="buy"><span class="big">🛍️</span><strong>Match my listings</strong><span>Search your own items by list and budget.</span><i>→</i></button>
       <button class="tile t-borrow" data-go="borrow"><span class="big">⏰</span><strong>Borrow for a few hours</strong><span>Lab coat from 11:30 to 1:30? Done.</span><i>→</i></button>
     </div>
 
-    <h2 class="sec">🛒 Browse listings</h2>
+    <h2 class="sec">📦 My listings</h2>
     <div id="homeChips" class="chips"></div>
     <div id="recent" class="grid"></div>
   </section>
@@ -124,14 +124,14 @@
 
   <!-- BUY -->
   <section id="buy" class="view">
-    <h2 class="sec">🛍️ Find what you need</h2>
-    <p class="hint">Write one item per line and set your total budget. We'll find sellers who fit.</p>
+    <h2 class="sec">🛍️ Match my listings</h2>
+    <p class="hint">Search through your own listings by item and budget. Other students' listings are hidden.</p>
     <form id="buyForm" class="card form wide">
       <label>Items you want <textarea name="items" rows="5" placeholder="calculator&#10;lab coat&#10;mattress" required></textarea></label>
       <label>Total budget in ₹ <input name="budget" type="number" min="0" step="1" required></label>
       <fieldset class="chipset"><legend>Category (optional)</legend><div id="buyChips" class="chips"></div></fieldset>
       <div class="actions">
-        <button class="btn" type="submit">Find sellers 🔎</button>
+        <button class="btn" type="submit">Match my listings 🔎</button>
         <button class="btn ghost" type="button" id="saveAlert">🔔 Save as alert</button>
         <button class="btn ghost" type="button" id="starterBtn">🎒 1st-year starter list</button>
       </div>

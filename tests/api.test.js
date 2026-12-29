@@ -183,17 +183,24 @@ test('seller completes a sale for a selected eligible buyer and removes listing 
     buyerId: pendingBuyer.data.user.id,
   }, seller.data.token)).status, 404);
 });
-test('browsing and purchase matches hide seller phone numbers while showing seller details', async () => {
+test('browsing and matching show only the signed-in user listings', async () => {
   const seller = (await signup('9555555551', 'Seller Sam')).data.token;
   const buyer = (await signup('9555555552', 'Buyer Bea')).data.token;
   await call('POST', '/api/listings', { item: 'Drafter', category: 'Study & leisure', price: 200, condition: 'Good' }, seller);
-  const browse = await call('GET', '/api/listings', null, buyer);
-  assert.equal(JSON.stringify(browse.data).includes('9555555551'), false);
-  const match = await call('POST', '/api/match', { items: ['drafter'], budget: 500 }, buyer);
-  assert.equal(match.data.groups[0].matches[0].seller.name, 'Seller Sam');
-  assert.equal(match.data.groups[0].matches[0].seller.year, '2nd year');
-  assert.equal('phone' in match.data.groups[0].matches[0].seller, false);
-  assert.equal(JSON.stringify(match.data).includes('9555555551'), false);
+  await call('POST', '/api/listings', { item: 'My calculator', category: 'Tech & gadgets', price: 100, condition: 'Good' }, buyer);
+
+  const sellerBrowse = await call('GET', '/api/listings', null, seller);
+  assert.deepEqual(sellerBrowse.data.listings.map(listing => listing.item), ['Drafter']);
+  const buyerBrowse = await call('GET', '/api/listings', null, buyer);
+  assert.deepEqual(buyerBrowse.data.listings.map(listing => listing.item), ['My calculator']);
+  assert.equal(JSON.stringify(buyerBrowse.data).includes('Drafter'), false);
+
+  const match = await call('POST', '/api/match', { items: ['drafter', 'calculator'], budget: 500 }, buyer);
+  assert.equal(match.data.groups[0].matches.length, 0);
+  assert.equal(match.data.groups[1].matches[0].item, 'My calculator');
+  assert.equal(match.data.groups[1].matches[0].mine, true);
+  assert.equal('phone' in match.data.groups[1].matches[0].seller, false);
+  assert.equal(JSON.stringify(match.data).includes('Drafter'), false);
 });
 test('buy request waits for the seller before sharing either phone number', async () => {
   const seller = await signup('9555555591', 'Seller Sal');
@@ -313,21 +320,20 @@ test('static files are served, with security headers, and path traversal is bloc
 
 /* ---------- features ---------- */
 test('matching: cheapest first, budget total, bundles, category filter, missing items', async () => {
-  const s1 = (await signup('9888888881', 'Kit Seller')).data.token;
-  const s2 = (await signup('9888888882', 'Coat Seller')).data.token;
-  const buyer = (await signup('9888888883', 'Junior Jay')).data.token;
-  await call('POST', '/api/listings', { item: 'Lab coat', category: 'Lab gear', price: 150, condition: 'Good' }, s2);
-  await call('POST', '/api/listings', { item: 'Lab coat', category: 'Lab gear', price: 0, condition: 'Used' }, s1);
-  await call('POST', '/api/listings', { item: 'Starter kit', category: 'Hostel & transit', price: 900, condition: 'Good', bundle: ['bucket', 'mattress'] }, s1);
-  const r = (await call('POST', '/api/match', { items: ['lab coat', 'bucket', 'telescope'], budget: 1000 }, buyer)).data;
+  const owner = (await signup('9888888881', 'Kit Owner')).data.token;
+  await call('POST', '/api/listings', { item: 'Lab coat', category: 'Lab gear', price: 150, condition: 'Good' }, owner);
+  await call('POST', '/api/listings', { item: 'Lab coat', category: 'Lab gear', price: 0, condition: 'Used' }, owner);
+  await call('POST', '/api/listings', { item: 'Starter kit', category: 'Hostel & transit', price: 900, condition: 'Good', bundle: ['bucket', 'mattress'] }, owner);
+  const r = (await call('POST', '/api/match', { items: ['lab coat', 'bucket', 'telescope'], budget: 1000 }, owner)).data;
   assert.deepEqual(r.groups[0].matches.map(m => m.price), [0, 150]);
   assert.equal(r.groups[1].matches[0].item, 'Starter kit');
+  assert.equal(r.groups[1].matches[0].mine, true);
   assert.deepEqual(r.missing, ['telescope']);
   assert.equal(r.total, 900);
   assert.equal(r.fits, true);
-  const filtered = (await call('POST', '/api/match', { items: ['lab coat'], budget: 10, category: 'Hostel & transit' }, buyer)).data;
+  const filtered = (await call('POST', '/api/match', { items: ['lab coat'], budget: 10, category: 'Hostel & transit' }, owner)).data;
   assert.equal(filtered.groups[0].matches.length, 0);
-  assert.equal((await call('GET', '/api/listings?free=1', null, buyer)).data.listings.every(l => l.price === 0), true);
+  assert.equal((await call('GET', '/api/listings?free=1', null, owner)).data.listings.every(l => l.price === 0), true);
 });
 test('borrow: lender window must cover the borrower\'s slot', async () => {
   const lender = (await signup('9999999991', 'Lena Lender')).data.token;
@@ -392,7 +398,7 @@ test('borrow and lend matches require phone-exchange approval before revealing n
 });
 
 /* ---------- end to end ---------- */
-test('E2E: junior saves an alert and sees seller identity without private phone details', async () => {
+test('E2E: alert shows seller identity while listing feeds remain owner-only', async () => {
   const junior = await signup('9100000001', 'Junior Jia');
   const senior = await signup('9100000002', 'Senior Sid');
   assert.equal((await call('GET', '/api/me', null, junior.data.token)).data.user.name, 'Junior Jia');
@@ -418,8 +424,9 @@ test('E2E: junior saves an alert and sees seller identity without private phone 
   await call('POST', '/api/notifications/read', {}, junior.data.token);
   assert.equal((await call('GET', '/api/notifications', null, junior.data.token)).data.notifications[0].read, true);
 
-  const final = (await call('POST', '/api/match', { items: ['arduino uno'], budget: 500 }, junior.data.token)).data;
-  assert.equal(final.fits, true);
-  assert.equal(final.groups[0].matches[0].seller.name, 'Senior Sid');
-  assert.equal('phone' in final.groups[0].matches[0].seller, false);
+  const finalBrowse = (await call('GET', '/api/listings', null, junior.data.token)).data;
+  assert.equal(finalBrowse.listings.some(listing => listing.item.startsWith('Arduino')), false);
+  const finalMatch = (await call('POST', '/api/match', { items: ['arduino uno'], budget: 500 }, junior.data.token)).data;
+  assert.equal(finalMatch.groups[0].matches.length, 0);
+  assert.deepEqual(finalMatch.missing, ['arduino uno']);
 });

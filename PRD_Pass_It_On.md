@@ -8,7 +8,7 @@
 ---
 
 ## 1. Overview
-Pass It On lets RVCE hostellites **sell, buy, give away and borrow** everyday campus items such as lab coats, calculators, mattresses, components and books. Buyers enter a **shopping list and a budget** and are matched with sellers. Students can **borrow items for a time slot** (for example, a lab coat from 11:30 to 13:30), and can **save a list** to be alerted when a matching item is listed.
+Pass It On lets RVCE hostellites **sell, buy, give away and borrow** everyday campus items such as lab coats, calculators, mattresses, components and books. Signed-in students browse and budget-match against **their own active listings only**; other students' listings are hidden from those screens. Students can **borrow items for a time slot** (for example, a lab coat from 11:30 to 13:30), and can **save a list** to be alerted when a matching item is listed.
 
 **Problem:** seniors leave with usable items; juniors pay retail for things they need briefly. Existing campus marketplaces are listing-based and do not cover borrowing, budget matching or free giveaways.
 
@@ -16,12 +16,12 @@ Pass It On lets RVCE hostellites **sell, buy, give away and borrow** everyday ca
 **Goals**
 1. Create an account and sign in within a minute; only signed-in users can see anything else.
 2. List an item with a photo and price in under a minute (price 0 = free).
-3. Enter a list and budget, and instantly see matching sellers and the cheapest total.
+3. Filter and budget-match against the signed-in user's own active listings.
 4. Request or offer a borrow slot and get matched.
 5. Save a list and get an alert when a match appears.
 6. Protect user data: hashed passwords, signed sessions, owner-only changes, RVCE-domain accounts, and phone numbers shared only after consent.
 
-**Non-Goals (this version):** online payments, delivery, in-site chat, native apps, admin dashboard.
+**Non-Goals (this version):** online payments, delivery, in-site chat, native apps, admin dashboard, and showing other students' listings in Browse or Buy matching.
 
 ## 3. Users and Stakeholders
 | Stakeholder | Role | Needs |
@@ -153,13 +153,13 @@ SEED_DEMO=true npm start   # with demo data (login rohan.k@rvce.edu.in / demo123
 | `POST /api/signup` | no | Create an `@rvce.edu.in` account; returns token and user |
 | `POST /api/signin` | no | Sign in with RVCE email and password |
 | `GET /api/me` | ✓ | Current user |
-| `GET /api/listings?category=&free=1` | ✓ | Browse; **no phone numbers** |
+| `GET /api/listings?category=&free=1` | ✓ | Browse only the signed-in user's active listings; **no phone numbers** |
 | `GET /api/listings/mine` | ✓ | Your own listings |
 | `POST /api/listings` | ✓ | Create; also creates alerts for matching saved lists |
 | `DELETE /api/listings/:id` | ✓ owner | Permanently remove your listing and its notifications |
 | `POST /api/listings/:id/sold` | ✓ owner | Record a selected pending/accepted buyer, remove the listing and related notifications, and notify the buyer |
-| `POST /api/listings/:id/buy` | ✓ | Send the listing owner an in-site purchase and phone-exchange request |
-| `POST /api/match` | ✓ | Items + budget (+ category) → matches with seller name/year/branch, total, missing items; no phone |
+| `POST /api/listings/:id/buy` | ✓ | Send a known listing owner an in-site purchase and phone-exchange request |
+| `POST /api/match` | ✓ | Items + budget (+ category) → matches only the signed-in user's listings; no phone |
 | `POST /api/borrow` | ✓ | Post need/offer for a slot; matching students receive in-site notifications |
 | `POST/GET /api/wishlists`, `DELETE /api/wishlists/:id` | ✓ owner | Saved lists |
 | `GET /api/notifications`, `POST /api/notifications/read` | ✓ owner | Alerts |
@@ -169,6 +169,7 @@ SEED_DEMO=true npm start   # with demo data (login rohan.k@rvce.edu.in / demo123
 **Matching rules**
 - *Items:* a listing matches a wanted item if either name contains the other (case-insensitive), or an item inside its bundle does.
 - *Total:* sum of the cheapest match for each item; `fits` is true if the total is within budget.
+- *Listing visibility:* browse and budget-match results are limited server-side to the signed-in user's active listings; listings from other users are not included.
 - *Borrow:* opposite type, different person, same date, similar item, and the lender's window must **cover** the borrower's slot.
 - *Alerts:* when a listing is created, every other user's saved list is checked (price within budget, category fits, an item matches) and a notification is stored.
 - *Requests:* clicking Buy creates an in-site phone-exchange request for the listing owner. A matching urgent borrow request (🚨) creates the same request for the lender; when a lend offer matches a borrower, the borrower gets an alert and can request the exchange. The recipient may approve or decline. Both phone numbers remain private unless approved, then both people see the approved number in their in-site notifications.
@@ -193,7 +194,7 @@ SEED_DEMO=true npm start   # with demo data (login rohan.k@rvce.edu.in / demo123
 | Resource | Read | Create | Change / delete |
 |---|---|---|---|
 | Public pages and `/api/health`, signup, signin | anyone | anyone | n/a |
-| Listings (browse) | signed-in users, **without phone** | signed-in | **owner only** (403 otherwise) |
+| Listings (browse/match) | signed-in users, **only their own listings and without phone** | signed-in | **owner only** (403 otherwise) |
 | Other-student contact details | name/year/branch may be shown for a match or request; phone is returned and displayed only in an alert for an approved contact exchange | n/a | n/a |
 | Borrow posts | not listed; matches for your own post show identity only, with phone exchange controlled by recipient approval | signed-in | n/a |
 | Saved lists (wishlists) | **owner only** | signed-in | **owner only** (404 for others) |
@@ -231,10 +232,10 @@ Priority: **M** Must, **S** Should, **C** Could. Status: all M and S are impleme
 | FR-S3 | Browse with category chips and Free-only filter | M |
 | FR-S4 | View and remove your own listings | M |
 | FR-S5 | Select an eligible buyer, record a photo-free sale, permanently remove the listing, and notify the buyer | M |
-| FR-B1 | Buy list + budget → matches per item, cheapest first, total and fit-to-budget message | M |
+| FR-B1 | Item list + budget → matches only the user's own listings, cheapest first, total and fit-to-budget message | M |
 | FR-B2 | Matches include starter kits that contain the item; optional category filter | S |
 | FR-B3 | One-tap 1st-year starter list | S |
-| FR-B4 | Buy button sends an in-site phone-exchange request to the listing owner | M |
+| FR-B4 | A purchase request sends an in-site phone-exchange request to the listing owner when the listing is otherwise known | M |
 | FR-L1 | Borrow/lend a time slot with matching on coverage | M |
 | FR-L2 | Matching borrow/lend posts notify the other student in-site; borrow requests are marked urgent | M |
 | FR-P1 | Exchange phone numbers only after the recipient approves; approval notifies both students | M |
@@ -278,7 +279,7 @@ Run with `npm test`. The current suite has **23 tests, all passing**.
 | 9 | No token, garbage token, tampered token, valid token | 401, 401, 401, 200 |
 | 10 | Delete a listing as non-owner, owner, owner again | 403, 200, 404; row is absent from SQLite |
 | 11 | Seller sale: multiple eligible buyers, wrong owner, invalid buyer and repeat sale | Correct sale saved without photo; listing and linked notifications removed; selected buyer notified; 403/400/404 failures |
-| 12 | Browse vs purchase match | Both hide seller phone; purchase match shows seller name/year/branch |
+| 12 | Browse and match visibility | Each user sees only their own active listings; results never include another user's listing |
 | 13 | Purchase request and approval | Owner can approve; both phones appear only after approval |
 | 14 | Older purchase notifications | Existing alerts become actionable without duplicate notifications |
 | 15 | Declined contact request | Requester gets no phone number |
@@ -296,25 +297,26 @@ Run with `npm test`. The current suite has **23 tests, all passing**.
 2. Sign up → home opens; refresh → still signed in; sign out → back to sign up.
 3. Non-RVCE email is rejected; wrong password shows an error; existing RVCE account switches to sign in.
 4. List an item with a camera photo on a phone; it appears on Home and under "Your listings".
-5. Category chips and Free-only filter change the Home list.
-6. Buy: starter list, budget over and under the total, missing item message.
-7. Buy an item: seller receives a phone-exchange request; decline keeps numbers private; approval displays both students' phone numbers in their Alerts.
-8. Borrow/lend: matching urgent request or lend offer appears in Alerts; phone exchange requires recipient approval.
-9. Try `<b>test</b>` as an item name: it must show as plain text.
-10. Test at 360 px width and with the keyboard only (Tab through forms).
-11. As a seller with buyer requests, mark the item sold, select the buyer if there are several, and confirm the listing disappears.
+5. Browse and budget-match results contain only listings owned by the signed-in user.
+6. Category chips and Free-only filter change the Home list.
+7. Buy matching uses only your listings; it does not expose another student's listings.
+8. Buy an item: seller receives a phone-exchange request; decline keeps numbers private; approval displays both students' phone numbers in their Alerts.
+9. Borrow/lend: matching urgent request or lend offer appears in Alerts; phone exchange requires recipient approval.
+10. Try `<b>test</b>` as an item name: it must show as plain text.
+11. Test at 360 px width and with the keyboard only (Tab through forms).
+12. As a seller with buyer requests, mark the item sold, select the buyer if there are several, and confirm the listing disappears.
 
 ## 16. End-to-End Scenarios
-**E2E-1: the starter-kit junior.** Junior signs up → opens Buy → taps starter list, sets ₹2000 → sees seller options and a total → requests a phone exchange from a seller.
+**E2E-1: owner-only listing view.** Student signs in → Browse shows their active items only → budget matching can return only their own listings; other owners' listings are not exposed in either feed.
 **E2E-2: alert journey (automated, test 21).**
 1. Junior and senior sign up.
 2. Junior searches "arduino uno", finds nothing, saves an alert (budget ₹500, Project components).
 3. Senior lists an Arduino at ₹900 → no alert (over budget).
 4. Senior lists an Arduino at ₹450 → junior gets an unread alert with the senior's identity, but no phone number.
-5. Senior has no alert; junior marks alerts read; searching again fits the budget and shows the senior.
+5. Senior has no alert; junior marks alerts read; browse and matching remain limited to the junior's own listings.
 
 **E2E-3: borrow.** Lender offers a lab coat 10:00–14:00; borrower asks for 11:30–13:30 on the same date → matched and sends a phone-exchange request; numbers remain private until the lender approves.
-**E2E-4: privacy.** User A lists an item → user B browsing/matching sees no phone number → B requests contact → A declines or approves; only approval displays each student's phone number in their Alerts.
+**E2E-4: privacy.** User A lists an item → user B's browse/match feeds do not expose it → if B already has a valid listing reference and requests contact, A may decline or approve; only approval displays each student's phone number in their Alerts.
 
 ## 17. Agent Instructions
 These rules are also in `AGENTS.md` at the project root. They are for AI coding assistants (and new teammates) working on this repository.
@@ -351,7 +353,7 @@ These rules are also in `AGENTS.md` at the project root. They are for AI coding 
 | Low adoption | Launch at semester end when seniors clear rooms; share in hostel WhatsApp groups |
 
 ## 19. Success Metrics
-Registered users and weekly actives · listings created and given away · match rate (buy lists returning at least one seller) · borrow requests fulfilled · alerts that led to a connection.
+Registered users and weekly actives · listings created and given away · owner-only listing matches · borrow requests fulfilled · alerts that led to a connection.
 
 ## 20. Roadmap
 **Next:** RVCE mailbox verification and password reset · cloud or object storage for photos.

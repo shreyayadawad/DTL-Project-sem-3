@@ -109,9 +109,10 @@ function createApp(cfg) {
     }
   };
 
-  const withSellers = () => q(`SELECT l.*, u.name, u.phone, u.year, u.branch FROM listings l
-    JOIN users u ON u.id = l.seller_id WHERE l.status = 'active' ORDER BY l.id DESC`).all()
-    .map(r => ({ ...publicListing(r, 0), sellerId: r.seller_id, seller: contact(r) }));
+  const withSellers = userId => q(`SELECT l.*, u.name, u.phone, u.year, u.branch FROM listings l
+    JOIN users u ON u.id = l.seller_id
+    WHERE l.status = 'active' AND l.seller_id = ? ORDER BY l.id DESC`).all(userId)
+    .map(r => ({ ...publicListing(r, userId), sellerId: r.seller_id, seller: contact(r) }));
 
   /* ---------- route handlers: (ctx) => data | [status, data] ---------- */
   const routes = [];
@@ -161,7 +162,7 @@ function createApp(cfg) {
   route('GET', /^\/api\/me$/, true, ({ user }) => ({ user }));
 
   route('GET', /^\/api\/listings$/, true, ({ user, query }) => {
-    let list = withSellers().map(({ seller, sellerId, ...pub }) => ({ ...pub, mine: sellerId === user.id })); // no contact details when browsing
+    let list = withSellers(user.id).map(({ seller, sellerId, ...pub }) => ({ ...pub, mine: sellerId === user.id }));
     if (query.get('category')) list = list.filter(l => l.category === query.get('category'));
     if (query.get('free') === '1') list = list.filter(l => l.price === 0);
     return { listings: list };
@@ -289,7 +290,7 @@ function createApp(cfg) {
     if (!wanted.length) throw bad('Add at least one item');
     const budget = intIn(body.budget, 0, 1000000, 'Budget');
     const category = body.category ? oneOf(body.category, CATEGORIES, 'Category') : '';
-    const all = withSellers().filter(l => l.sellerId !== user.id && (!category || l.category === category));
+    const all = withSellers(user.id).filter(l => !category || l.category === category);
     let total = 0;
     const missing = [];
     const groups = wanted.map(item => {
