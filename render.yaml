@@ -13,9 +13,7 @@ services:
         value: production
       - key: JWT_SECRET
         generateValue: true
-      - key: DB_PATH
-        value: /var/data/passiton.db
-    disk:
-      name: pass-it-on-data
-      mountPath: /var/data
-      sizeGB: 1
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DB
+        value: pass-it-on
