@@ -3,15 +3,17 @@
   "version": "1.0.0",
   "private": true,
   "description": "RVCE hostel exchange: sell, buy, give away and borrow",
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
-    "test": "node --test",
-    "migrate:sqlite": "node server/migrate-sqlite.js"
+    "migrate:sqlite": "node server/migrate-sqlite.js",
+    "test": "node --test"
   },
   "dependencies": {
-    "mongodb": "^7.9.0"
+    "mongodb": "^7.10.1"
   },
   "devDependencies": {
     "mongodb-memory-server": "^12.1.0"

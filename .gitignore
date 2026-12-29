@@ -3,7 +3,10 @@ node_modules/
 data/
 *.db
 *.db-*
+*.sqlite
+*.sqlite3
 dashboard/.streamlit/secrets.toml
 dashboard/.venv/
-__pycache__/
+dashboard/__pycache__/
+dashboard/**/__pycache__/
 *.py[cod]

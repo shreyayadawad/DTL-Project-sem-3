@@ -16,4 +16,4 @@ services:
       - key: MONGODB_URI
         sync: false
       - key: MONGODB_DB
-        value: pass-it-on
+        value: pass_it_on
